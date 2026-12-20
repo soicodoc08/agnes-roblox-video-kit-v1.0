@@ -1,0 +1,17 @@
+# Output render / log — không đưa lên repo
+out/
+*.log
+*.mp4
+!test/sample.mp4
+
+# Bí mật
+.env
+.env.*
+settings.json
+
+# Hệ điều hành / editor
+.DS_Store
+Thumbs.db
+node_modules/
+.idea/
+.vscode/

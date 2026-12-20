@@ -1,0 +1,52 @@
+{
+  "title": "Lời mời lúc 2:58",
+  "model": "agnes-video-2.5-flash",
+  "size": "720P",
+  "aspectRatio": "9:16",
+  "fps": 24,
+  "note": "Mỗi scene 8-9s, tổng 60s. Prompt tiếng Anh cho Agnes; caption tiếng Việt burn bằng ffmpeg.",
+  "scenes": [
+    {
+      "id": 1,
+      "seconds": 8,
+      "caption": "2:58 sáng. Ai nhắn giờ này?",
+      "prompt": "Roblox-style blocky R15 avatar, smooth plastic toy look, cinematic vertical 9:16 shot. A teenage avatar in a gray hoodie sits alone on the edge of a bed in a dark bedroom at night, a phone on the blanket glows and lights his face from below, wall clock near 3 AM, slow push-in, uneasy horror atmosphere, subtle film grain, black red gray palette. No realistic human, no five-finger hands, no readable text, no watermark."
+    },
+    {
+      "id": 2,
+      "seconds": 9,
+      "caption": "Server riêng. Vào lúc 3:00. Đừng đến muộn.",
+      "prompt": "Roblox-style blocky R15 avatar, smooth plastic toy look, vertical 9:16 horror shot. Over-the-shoulder view of a glowing phone screen showing a private server invite notification with abstract UI shapes, sender name Guest_0000, the avatar's blocky hands tremble, dark bedroom lit only by the screen, slow tilt up to the worried face, cold gray light, red notification glow. No realistic human, no five-finger hands, no readable text, no watermark."
+    },
+    {
+      "id": 3,
+      "seconds": 9,
+      "caption": "Bạn là người chơi thứ 7.",
+      "prompt": "Roblox-style blocky R15 avatars, smooth plastic toy look, vertical 9:16 horror shot. Wide view of an empty neon server lobby at night, wet reflective floor, huge dark towers, red neon signs, a small gray-hoodie avatar stands alone in the middle, a tall white-gray faceless avatar with a blank head slowly appears at the far end and stares, slow dolly forward, heavy atmosphere. No realistic human, no five-finger hands, no readable text, no watermark."
+    },
+    {
+      "id": 4,
+      "seconds": 9,
+      "caption": "Đồng hồ... chạy ngược?",
+      "prompt": "Roblox-style blocky R15 avatars, smooth plastic toy look, vertical 9:16 horror shot. Same neon lobby, the gray-hoodie avatar backs away as a large digital wall clock flips backwards, red scan lines glitch across the screen, the white faceless avatar walks closer step by step, handheld shaky camera, motion blur, dread. No realistic human, no five-finger hands, no readable text, no watermark."
+    },
+    {
+      "id": 5,
+      "seconds": 8,
+      "caption": "Minh... cậu đến muộn rồi.",
+      "prompt": "Roblox-style blocky R15 avatars, smooth plastic toy look, vertical 9:16 horror shot. Neon lobby lights turn on one by one revealing six faded pale-gray avatars standing in a silent row behind the hero, faces blank and washed out, the hero turns around slowly, wide symmetrical composition, red rim light, dust in the air, eerie stillness. No realistic human, no five-finger hands, no readable text, no watermark."
+    },
+    {
+      "id": 6,
+      "seconds": 9,
+      "caption": "Bạn đã là người thứ 7.",
+      "prompt": "Roblox-style blocky R15 avatars, smooth plastic toy look, vertical 9:16 horror shot. System glitch climax, red error overlays flash, the hero avatar's body flickers and drains to gray matching the six faded friends, his face fades into a blank mask, the white faceless avatar raises one hand, fast zoom punch, heavy glitch distortion, horror. No realistic human, no five-finger hands, no readable text, no watermark."
+    },
+    {
+      "id": 7,
+      "seconds": 8,
+      "caption": "Phần 2: Người thứ 8 là ai?",
+      "prompt": "Roblox-style blocky R15 avatar, smooth plastic toy look, vertical 9:16 horror shot. Back in the dark bedroom, the gray-hoodie avatar wakes up gasping on the bed, the room is pitch dark, his phone lights up again on the blanket with a new message notification, slow crane down, quiet dread, clock reads 3:00, cold blue-gray light with a red glow. No realistic human, no five-finger hands, no readable text, no watermark."
+    }
+  ]
+}
