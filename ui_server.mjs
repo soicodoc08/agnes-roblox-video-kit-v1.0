@@ -10,7 +10,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+const HERE = process.env.AGNES_HOME || path.dirname(fileURLToPath(import.meta.url)); // AGNES_HOME: đặt bởi app.mjs khi chạy dạng .exe
 const PORT = Number(process.env.UI_PORT || 4181);
 const HOST = "127.0.0.1";
 const OUT = path.join(HERE, "out");
@@ -79,7 +79,7 @@ const server = http.createServer(async (req, res) => {
 
     if (GET && p === "/") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-      return res.end(fs.readFileSync(path.join(HERE, "ui.html")));
+      return res.end(globalThis.__UI_HTML ?? fs.readFileSync(path.join(HERE, "ui.html")));
     }
     if (p === "/api/scenes" && GET) return json(res, 200, JSON.parse(fs.readFileSync(SCENES, "utf8")));
     if (p === "/api/scenes" && req.method === "PUT") {
@@ -98,7 +98,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/run" && req.method === "POST") {
       if (child) return json(res, 409, { error: "Đang có tác vụ chạy" });
       const d = JSON.parse((await readBody(req)) || "{}");
-      const args = [path.join(HERE, "agnes.mjs"), d.cmd];
+      const args = [d.cmd];
       if (d.cmd === "make") {
         if (!d.key) return json(res, 400, { error: "Thiếu API key" });
         const only = (d.only || []).map(Number).filter(Boolean);
@@ -108,7 +108,9 @@ const server = http.createServer(async (req, res) => {
         if (d.burn) args.push("--burn-captions");
       } else return json(res, 400, { error: "cmd không hợp lệ" });
       push(`──── chạy: ${d.cmd} ────`);
-      child = spawn(process.execPath, args, { cwd: HERE, env: { ...process.env, AGNES_API_KEY: d.key || "" } });
+      // Dạng .exe: chạy lại chính file .exe với cờ --agnes; dạng script: chạy node agnes.mjs.
+      const full = process.env.AGNES_SELF ? ["--agnes", ...args] : [path.join(HERE, "agnes.mjs"), ...args];
+      child = spawn(process.execPath, full, { cwd: HERE, env: { ...process.env, AGNES_API_KEY: d.key || "" } });
       child.stdout.on("data", push);
       child.stderr.on("data", push);
       child.on("error", (e) => { push(`lỗi khởi chạy: ${e.message}`); child = null; });
@@ -133,4 +135,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Giao diện sẵn sàng: http://${HOST}:${PORT}  (Ctrl+C để dừng)`);
+  if (process.env.AGNES_SELF && process.platform === "win32") spawn("cmd", ["/c", "start", "", `http://${HOST}:${PORT}`], { stdio: "ignore", detached: true }).unref();
 });

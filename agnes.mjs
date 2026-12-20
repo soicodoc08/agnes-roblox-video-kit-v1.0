@@ -21,9 +21,11 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
-const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
+const HERE = process.env.AGNES_HOME || path.dirname(fileURLToPath(import.meta.url)); // AGNES_HOME: đặt bởi app.mjs khi chạy dạng .exe
+// Ưu tiên biến môi trường, rồi ffmpeg.exe/ffprobe.exe đặt cạnh chương trình, rồi PATH.
+const localBin = (n) => { const f = path.join(HERE, process.platform === "win32" ? `${n}.exe` : n); return existsSync(f) ? f : n; };
+const FFMPEG = process.env.FFMPEG_PATH || localBin("ffmpeg");
+const FFPROBE = process.env.FFPROBE_PATH || localBin("ffprobe");
 
 // ---------- CLI ----------
 const argv = process.argv.slice(2);
