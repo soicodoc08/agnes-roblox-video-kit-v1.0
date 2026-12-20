@@ -9,16 +9,19 @@
  *
  * Key cũng có thể đặt qua biến môi trường AGNES_API_KEY.
  * Cần Node 18+ (dùng fetch) và ffmpeg/ffprobe trong PATH (hoặc FFMPEG_PATH / FFPROBE_PATH).
+ *
+ * Resume: mỗi job đã tạo được ghi vào <out-dir>/jobs.json (không chứa API key). Nếu script bị tắt
+ * hoặc timeout giữa chừng, chạy lại `make` sẽ poll tiếp job cũ thay vì tạo job mới (không tốn thêm quota).
  */
 import fs from "node:fs/promises";
 import { existsSync } from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const BASE = "https://apihub.agnes-ai.com";
 const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
 const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
 
@@ -35,6 +38,11 @@ function opt(name, fallback) {
   const v = argv[i + 1];
   return v && !v.startsWith("--") ? v : fallback;
 }
+
+// Chỉ đổi khi test với mock (--base-url) hoặc cần poll nhanh hơn (--poll-ms).
+const BASE = String(opt("base-url", process.env.AGNES_BASE_URL || "https://apihub.agnes-ai.com")).replace(/\/+$/, "");
+const POLL_MS = Math.max(50, Number(opt("poll-ms", 5000)) || 5000);
+const POLL_TIMEOUT_MS = 20 * 60 * 1000;
 
 const log = (msg) => console.log(`[${new Date().toLocaleTimeString("vi-VN", { hour12: false })}] ${msg}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -116,7 +124,9 @@ async function pollJob(key, videoId, cfg, timeoutMs) {
         await sleep(10000);
         continue;
       }
-      throw new Error(`GET /agnesapi ${res.status}: ${text.slice(0, 300)}`);
+      const err = new Error(`GET /agnesapi ${res.status}: ${text.slice(0, 300)}`);
+      err.status = res.status; // 404 = job không còn tồn tại trên Agnes
+      throw err;
     }
     const j = JSON.parse(text);
     const pct = Number(j.progress) || 0;
@@ -129,11 +139,15 @@ async function pollJob(key, videoId, cfg, timeoutMs) {
       return j.url;
     }
     if (j.status === "failed") {
-      throw new Error(`render failed: ${JSON.stringify(j.error || j).slice(0, 400)}`);
+      const err = new Error(`render failed: ${JSON.stringify(j.error || j).slice(0, 400)}`);
+      err.renderFailed = true;
+      throw err;
     }
-    await sleep(5000);
+    await sleep(POLL_MS);
   }
-  throw new Error(`timeout sau ${Math.round(timeoutMs / 1000)}s`);
+  const err = new Error(`timeout sau ${Math.round(timeoutMs / 1000)}s — chạy lại lệnh make để poll tiếp job này (không tạo job mới)`);
+  err.timeout = true;
+  throw err;
 }
 
 async function download(url, file) {
@@ -145,52 +159,136 @@ async function download(url, file) {
   return buf.length;
 }
 
+// ---------- jobs.json (resume) ----------
+// Chỉ lưu video_id + chữ ký kịch bản của từng scene. KHÔNG lưu API key.
+function jobSig(scene, cfg) {
+  const parts = [
+    cfg.model || "agnes-video-2.5-flash",
+    scene.prompt,
+    String(scene.seconds),
+    cfg.size || "720P",
+    cfg.aspectRatio || "9:16"
+  ];
+  return crypto.createHash("sha1").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
+}
+
+async function loadJobs(file) {
+  try {
+    const j = JSON.parse(await fs.readFile(file, "utf8"));
+    return j && typeof j.jobs === "object" && j.jobs ? j.jobs : {};
+  } catch {
+    return {};
+  }
+}
+
+async function saveJobs(file, jobs) {
+  if (!Object.keys(jobs).length) {
+    await fs.rm(file, { force: true });
+    return;
+  }
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify({ jobs }, null, 2), "utf8");
+  await fs.rename(tmp, file);
+}
+
 // ---------- make ----------
-async function make({ key, scenes, clipsDir, only, force, dryRun, cfg }) {
+async function make({ key, scenes, clipsDir, jobsFile, only, force, dryRun, cfg }) {
   await fs.mkdir(clipsDir, { recursive: true });
-  let lastCreate = 0;
+  const jobs = dryRun ? {} : await loadJobs(jobsFile);
+  // Giữ đúng khoảng cách 1 video/phút kể cả khi job trước được tạo ở lần chạy trước.
+  let lastCreate = Object.values(jobs).reduce((m, j) => Math.max(m, Number(j.createdAt) || 0), 0);
 
   for (const s of scenes) {
     if (only.length && !only.includes(s.id)) continue;
     const file = path.join(clipsDir, `scene_${String(s.id).padStart(2, "0")}.mp4`);
 
     if (existsSync(file) && !force) {
+      if (jobs[s.id]) {
+        delete jobs[s.id]; // clip đã có → job ghi nhớ không còn cần
+        await saveJobs(jobsFile, jobs);
+      }
       log(`scene ${s.id}: đã có, bỏ qua (dùng --force để làm lại)`);
       continue;
     }
     if (dryRun) {
-      log(`scene ${s.id} · ${s.seconds}s · "${s.caption}"`);
+      log(`scene ${s.id} · ${s.seconds}s · "${[].concat(s.caption || "").join(" / ")}"`);
       log(`  prompt: ${s.prompt.slice(0, 120)}...`);
       continue;
     }
 
-    if (lastCreate) {
-      const wait = 62000 - (Date.now() - lastCreate);
-      if (wait > 0) {
-        log(`chờ ${Math.ceil(wait / 1000)}s (giới hạn 1 video/phút của bản free)`);
-        await sleep(wait);
+    const sig = jobSig(s, cfg);
+    let videoId = null;
+    const saved = jobs[s.id];
+    if (saved && !force) {
+      if (saved.sig === sig) {
+        videoId = saved.videoId;
+        log(`scene ${s.id}: tiếp tục job ${videoId} đã tạo trước đó (không tốn thêm quota)`);
+      } else {
+        log(`scene ${s.id}: kịch bản đã đổi so với job cũ ${saved.videoId} — bỏ job cũ, tạo job mới`);
       }
     }
 
-    let job;
-    for (let attempt = 1; ; attempt++) {
+    // Poll tới khi xong. Job chết hẳn (render failed / 404) thì xóa record; còn lại (timeout, lỗi mạng,
+    // 5xx) giữ record để lần chạy sau poll tiếp.
+    const waitFor = async (id) => {
       try {
-        job = await createJob(key, s, cfg);
-        break;
+        return await pollJob(key, id, cfg, POLL_TIMEOUT_MS);
       } catch (e) {
-        if (attempt >= 3) throw e;
-        log(`scene ${s.id}: tạo job lỗi (${e.message}) — thử lại sau 65s`);
-        await sleep(65000);
+        if (e.renderFailed || e.status === 404) {
+          e.dead = true;
+          delete jobs[s.id];
+          await saveJobs(jobsFile, jobs);
+        }
+        throw e;
+      }
+    };
+
+    let url = null;
+    if (videoId) {
+      try {
+        url = await waitFor(videoId);
+      } catch (e) {
+        if (!e.dead) throw e;
+        log(`scene ${s.id}: job cũ không dùng được (${e.message}) — tạo job mới`);
+        videoId = null;
       }
     }
-    lastCreate = Date.now();
 
-    const videoId = job.video_id || job.id;
-    if (!videoId) throw new Error(`không thấy video_id trong response: ${JSON.stringify(job).slice(0, 300)}`);
-    log(`scene ${s.id}: job ${videoId} — đang render...`);
+    if (!videoId) {
+      if (lastCreate) {
+        const wait = 62000 - (Date.now() - lastCreate);
+        if (wait > 0) {
+          log(`chờ ${Math.ceil(wait / 1000)}s (giới hạn 1 video/phút của bản free)`);
+          await sleep(wait);
+        }
+      }
 
-    const url = await pollJob(key, videoId, cfg, 20 * 60 * 1000);
+      let job;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          job = await createJob(key, s, cfg);
+          break;
+        } catch (e) {
+          if (attempt >= 3) throw e;
+          log(`scene ${s.id}: tạo job lỗi (${e.message}) — thử lại sau 65s`);
+          await sleep(65000);
+        }
+      }
+      lastCreate = Date.now();
+
+      videoId = job.video_id || job.id;
+      if (!videoId) throw new Error(`không thấy video_id trong response: ${JSON.stringify(job).slice(0, 300)}`);
+      jobs[s.id] = { videoId, sig, createdAt: lastCreate };
+      await saveJobs(jobsFile, jobs); // ghi ngay: có crash/timeout cũng không mất job đã tốn quota
+      log(`scene ${s.id}: job ${videoId} — đang render...`);
+
+      url = await waitFor(videoId);
+    }
+
     const bytes = await download(url, file);
+    delete jobs[s.id];
+    await saveJobs(jobsFile, jobs);
     log(`scene ${s.id}: xong → ${path.basename(file)} (${(bytes / 1048576).toFixed(1)} MB)`);
   }
 }
@@ -203,18 +301,22 @@ function assTime(sec) {
   return `${h}:${String(m).padStart(2, "0")}:${s.toFixed(2).padStart(5, "0")}`;
 }
 
-async function writeAss(file, scenes, durations, font) {
+// `caption` trong scenes.json có thể là chuỗi (1 dòng suốt clip) hoặc mảng chuỗi (các dòng
+// ngắn hiện lần lượt, chia đều thời lượng clip).
+// WrapStyle 0 = tự xuống dòng theo lề (WrapStyle 2 từng làm câu dài tràn khỏi khung 720px).
+// marginV = khoảng cách từ đáy khung; mặc định 240 để chữ không bị nút/mô tả của TikTok/Shorts che.
+async function writeAss(file, scenes, durations, font, marginV = 240) {
   const head = [
     "[Script Info]",
     "ScriptType: v4.00+",
     "PlayResX: 720",
     "PlayResY: 1280",
-    "WrapStyle: 2",
+    "WrapStyle: 0",
     "ScaledBorderAndShadow: yes",
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Cap,${font},44,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,0,0,0,0,100,100,0,0,1,3,1,2,36,36,110,1`,
+    `Style: Cap,${font},44,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,0,0,0,0,100,100,0,0,1,3,1,2,36,36,${marginV},1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
@@ -224,10 +326,19 @@ async function writeAss(file, scenes, durations, font) {
   const events = [];
   scenes.forEach((s, i) => {
     const dur = durations[i] || s.seconds;
-    const start = t + 0.3;
-    const end = Math.max(start + 1.2, t + dur - 0.3);
-    const text = String(s.caption || "").replace(/\r?\n/g, "\\N");
-    events.push(`Dialogue: 0,${assTime(start)},${assTime(end)},Cap,,0,0,0,,${text}`);
+    const lines = [].concat(s.caption ?? "").map((x) => String(x).trim()).filter(Boolean);
+    if (lines.length) {
+      const from = t + 0.3;
+      const to = Math.max(from + 1.2, t + dur - 0.3);
+      const slot = (to - from) / lines.length;
+      lines.forEach((line, k) => {
+        const start = from + k * slot;
+        const end = k === lines.length - 1 ? to : start + slot;
+        const fade = Math.min(200, Math.floor(((end - start) * 1000) / 4));
+        const text = `{\\fad(${fade},${fade})}${line.replace(/\r?\n/g, "\\N")}`;
+        events.push(`Dialogue: 0,${assTime(start)},${assTime(end)},Cap,,0,0,0,,${text}`);
+      });
+    }
     t += dur;
   });
 
@@ -236,7 +347,7 @@ async function writeAss(file, scenes, durations, font) {
 }
 
 // ---------- concat ----------
-async function concat({ scenes, clipsDir, outFile, outDir, burnCaptions, font }) {
+async function concat({ scenes, clipsDir, outFile, outDir, burnCaptions, font, captionMargin }) {
   await fs.mkdir(outDir, { recursive: true });
 
   const files = [];
@@ -285,7 +396,7 @@ async function concat({ scenes, clipsDir, outFile, outDir, burnCaptions, font })
   let vmap = "[vcat]";
   if (burnCaptions) {
     const assName = "captions.ass";
-    const total = await writeAss(path.join(outDir, assName), scenes, durs, font);
+    const total = await writeAss(path.join(outDir, assName), scenes, durs, font, captionMargin);
     log(`phụ đề: ${assName} (${scenes.length} dòng, ~${total.toFixed(1)}s)`);
     chains.push(`[vcat]ass=${assName}[vout]`);
     vmap = "[vout]";
@@ -324,15 +435,17 @@ const dryRun = flag("dry-run");
 const force = flag("force");
 const burnCaptions = flag("burn-captions");
 const font = opt("font", "Segoe UI");
+const captionMargin = Math.max(0, Math.round(Number(opt("caption-margin", 240)))) || 0;
+const jobsFile = path.join(outDir, "jobs.json");
 
 const totalSec = scenes.reduce((a, s) => a + Number(s.seconds || 0), 0);
 log(`kịch bản: ${scenes.length} scene · ${totalSec}s · model ${cfg.model || "agnes-video-2.5-flash"} · ${cfg.size || "720P"} ${cfg.aspectRatio || "9:16"}`);
 
 if (cmd === "make" || cmd === "all") {
-  await make({ key: dryRun ? "" : apiKey(), scenes, clipsDir, only, force, dryRun, cfg });
+  await make({ key: dryRun ? "" : apiKey(), scenes, clipsDir, jobsFile, only, force, dryRun, cfg });
 }
 if (cmd === "concat" || cmd === "all") {
-  await concat({ scenes, clipsDir, outFile, outDir, burnCaptions, font });
+  await concat({ scenes, clipsDir, outFile, outDir, burnCaptions, font, captionMargin });
 }
 if (!["make", "concat", "all"].includes(cmd)) {
   console.error(`Lệnh không hợp lệ: ${cmd}\nDùng: make | concat | all`);

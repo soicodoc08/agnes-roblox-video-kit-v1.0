@@ -1,10 +1,13 @@
 /**
  * test_proxy.mjs — giả lập Block Story Studio (src/video.js) gọi proxy → mock Agnes.
- * Kiểm tra: multipart + model "sora-2" + size "720x1280" → Agnes nhận JSON đúng chuẩn,
- * poll /v1/videos/{id}, tải /content và bytes khớp file mẫu.
+ * Phần 1: multipart + model "sora-2" + size "720x1280" → Agnes nhận JSON đúng chuẩn,
+ *         poll /v1/videos/{id}, tải /content và bytes khớp file mẫu.
+ * Phần 2: hàng đợi — Agnes trả 429 / tạo job dồn dập → proxy nhận job ngay (id "q_..."), gửi lên Agnes
+ *         theo thứ tự cách nhau --min-interval, lưu {id → id Agnes} (không lưu key) và khôi phục sau khi khởi động lại.
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -12,8 +15,12 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_PORT = 4311;
 const PROXY_PORT = 4310;
+const QMOCK_PORT = 4313;
+const QPROXY_PORT = 4312;
 const KEY = "agnes_test_key";
 const PROXY = `http://127.0.0.1:${PROXY_PORT}/v1`;
+const QPROXY = `http://127.0.0.1:${QPROXY_PORT}/v1`;
+const AUTH = { Authorization: `Bearer ${KEY}` };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitHealth(url, ms = 8000) {
@@ -35,8 +42,48 @@ function check(name, cond, extra = "") {
   if (!cond) failed += 1;
 }
 
-const mock = spawn(process.execPath, [path.join(HERE, "mock_agnes.mjs"), "--port", String(MOCK_PORT)], { stdio: "ignore" });
-const proxy = spawn(process.execPath, [path.join(HERE, "..", "openai_video_proxy.mjs"), "--port", String(PROXY_PORT), "--upstream", `http://127.0.0.1:${MOCK_PORT}`], { stdio: "ignore" });
+const procs = [];
+function start(file, args) {
+  const p = spawn(process.execPath, [file, ...args], { stdio: "ignore" });
+  procs.push(p);
+  return p;
+}
+const stop = (p) =>
+  new Promise((resolve) => {
+    if (p.exitCode !== null || p.signalCode) return resolve();
+    p.once("exit", resolve);
+    p.kill();
+  });
+
+const MOCK = path.join(HERE, "mock_agnes.mjs");
+const PROXY_JS = path.join(HERE, "..", "openai_video_proxy.mjs");
+const stateFile = path.join(os.tmpdir(), `agnes-proxy-state-${process.pid}.json`);
+
+// Phần 1 không cần hàng đợi: min-interval 0, không ghi file trạng thái.
+start(MOCK, ["--port", String(MOCK_PORT)]);
+start(PROXY_JS, ["--port", String(PROXY_PORT), "--upstream", `http://127.0.0.1:${MOCK_PORT}`, "--min-interval", "0", "--state-file", "none"]);
+
+async function postJson(base, prompt, seconds = "8") {
+  return fetch(`${base}/videos`, {
+    method: "POST",
+    headers: { ...AUTH, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "sora-2", prompt, seconds, size: "720x1280" }),
+  });
+}
+
+async function pollUntil(base, id, ms = 15000) {
+  const t0 = Date.now();
+  let j = {};
+  const seen = [];
+  while (Date.now() - t0 < ms) {
+    const r = await fetch(`${base}/videos/${encodeURIComponent(id)}`, { headers: AUTH });
+    j = await r.json();
+    seen.push(j.status);
+    if (["completed", "failed", "cancelled"].includes(String(j.status))) break;
+    await sleep(150);
+  }
+  return { j, seen };
+}
 
 try {
   check("mock lên", await waitHealth(`http://127.0.0.1:${MOCK_PORT}/health`));
@@ -108,12 +155,84 @@ try {
     body: JSON.stringify({ model: "sora-2", prompt: "json body", seconds: "4", size: "720x1280" }),
   });
   check("POST JSON body 200", res.status === 200);
+
+  // ---------- Phần 2: hàng đợi ----------
+  console.log("\n-- hàng đợi --");
+  // Mock: 429 ở lần POST đầu. Proxy: cách nhau 1.5s, thử lại sau 0.3s khi gặp 429.
+  start(MOCK, ["--port", String(QMOCK_PORT), "--rate-limit-first", "1"]);
+  let qproxy = start(PROXY_JS, [
+    "--port", String(QPROXY_PORT),
+    "--upstream", `http://127.0.0.1:${QMOCK_PORT}`,
+    "--min-interval", "1500",
+    "--retry-delay", "300",
+    "--state-file", stateFile,
+  ]);
+  check("mock (429) lên", await waitHealth(`http://127.0.0.1:${QMOCK_PORT}/health`));
+  check("proxy (hàng đợi) lên", await waitHealth(`http://127.0.0.1:${QPROXY_PORT}/health`));
+
+  // A: Agnes trả 429 → proxy KHÔNG treo request, nhận job vào hàng đợi
+  const tA = Date.now();
+  res = await postJson(QPROXY, "queue job A");
+  const jobA = await res.json();
+  check("A: POST 200 dù Agnes trả 429", res.status === 200, `status=${res.status}`);
+  check("A: nhận id nội bộ q_... + status queued", String(jobA.id).startsWith("q_") && jobA.status === "queued", `id=${jobA.id}`);
+  check("A: trả lời nhanh (không giữ request chờ retry)", Date.now() - tA < 2000, `${Date.now() - tA}ms`);
+
+  // B: gửi ngay sau đó → xếp sau A
+  res = await postJson(QPROXY, "queue job B");
+  const jobB = await res.json();
+  check("B: vào hàng đợi, xếp sau A", String(jobB.id).startsWith("q_") && jobB.queue_position === 2, `id=${jobB.id} pos=${jobB.queue_position}`);
+  check("A và B có id khác nhau", jobA.id !== jobB.id);
+
+  // Poll A tới khi xong (id luôn là id nội bộ)
+  const pa = await pollUntil(QPROXY, jobA.id);
+  check("A: completed", pa.j.status === "completed", `seen=${[...new Set(pa.seen)].join(">")}`);
+  check("A: id giữ nguyên là id nội bộ", pa.j.id === jobA.id);
+
+  // Poll B
+  const pb = await pollUntil(QPROXY, jobB.id);
+  check("B: completed", pb.j.status === "completed", `seen=${[...new Set(pb.seen)].join(">")}`);
+
+  const cnt = await (await fetch(`http://127.0.0.1:${QMOCK_PORT}/_count`)).json();
+  check("Agnes nhận đúng 2 job (không gửi trùng)", cnt.creates === 2, `creates=${cnt.creates}`);
+  check("Agnes thấy 3 lần POST (1 lần 429 + 2 job)", cnt.attempts === 3, `attempts=${cnt.attempts}`);
+  const gap = cnt.times[1] - cnt.times[0];
+  check("2 job cách nhau ≥ min-interval (~1.5s)", gap >= 1400, `${gap}ms`);
+
+  // Tải content bằng id nội bộ
+  const ca = await fetch(`${QPROXY}/videos/${jobA.id}/content`, { headers: AUTH });
+  const bufA = Buffer.from(await ca.arrayBuffer());
+  check("A: GET content qua id nội bộ khớp sample.mp4", ca.status === 200 && sha(bufA) === sha(sample), `${bufA.length} bytes`);
+
+  // File trạng thái: có ánh xạ, KHÔNG có API key
+  const stateRaw = fs.existsSync(stateFile) ? fs.readFileSync(stateFile, "utf8") : "";
+  check("file trạng thái chứa id nội bộ → id Agnes", stateRaw.includes(jobA.id) && stateRaw.includes("vid_abc123"));
+  check("file trạng thái KHÔNG chứa API key", stateRaw.length > 0 && !stateRaw.includes(KEY));
+
+  // Khởi động lại proxy → vẫn poll tiếp được job đã gửi
+  await stop(qproxy);
+  qproxy = start(PROXY_JS, [
+    "--port", String(QPROXY_PORT),
+    "--upstream", `http://127.0.0.1:${QMOCK_PORT}`,
+    "--min-interval", "1500",
+    "--retry-delay", "300",
+    "--state-file", stateFile,
+  ]);
+  check("proxy (hàng đợi) lên lại", await waitHealth(`http://127.0.0.1:${QPROXY_PORT}/health`));
+  const afterRestart = await pollUntil(QPROXY, jobA.id, 5000);
+  check("sau restart: job A vẫn poll được → completed", afterRestart.j.status === "completed" && afterRestart.j.id === jobA.id, afterRestart.j.status);
+
+  // Id nội bộ không còn trong proxy → 404 rõ ràng (không treo)
+  res = await fetch(`${QPROXY}/videos/q_deadbeef0000`, { headers: AUTH });
+  check("id nội bộ lạ → 404", res.status === 404, `status=${res.status}`);
 } catch (e) {
   console.error("TEST ERROR:", e);
   failed += 1;
 } finally {
-  proxy.kill();
-  mock.kill();
+  for (const p of procs) p.kill();
+  try {
+    fs.rmSync(stateFile, { force: true });
+  } catch {}
 }
 
 console.log(failed ? `\n${failed} kiểm tra THẤT BẠI` : "\nTẤT CẢ PASS");
