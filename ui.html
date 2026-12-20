@@ -5,10 +5,11 @@
 :root{--bg:#0a0a0f;--p:#13131b;--p2:#1a1a24;--bd:#262634;--tx:#f4f4f8;--mu:#8d8da1;--y:#ffc933;--g:#4ade80;--r:#f87171}
 *{box-sizing:border-box}
 body{margin:0;background:radial-gradient(900px 500px at 80% 0,#2a1a14,transparent 60%),var(--bg);color:var(--tx);font:15px/1.55 system-ui,"Segoe UI",sans-serif}
-header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:10px 24px;background:#0a0a0fe0;backdrop-filter:blur(10px);border-bottom:1px solid var(--bd)}
+header{flex-wrap:wrap;position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:10px 24px;background:#0a0a0fe0;backdrop-filter:blur(10px);border-bottom:1px solid var(--bd)}
 .logo{width:34px;height:34px;border-radius:9px;background:var(--y);display:grid;place-items:center;color:#111;font-weight:900;box-shadow:0 0 20px #ffc93355}
 header b{display:block;font-size:15px;letter-spacing:.04em;line-height:1.1}header small{font-size:10px;letter-spacing:.18em;color:var(--mu)}
 .sp{flex:1}
+#strip{flex-basis:100%;display:flex;gap:14px;align-items:center;padding:2px 0 0}#strip .bar{flex:1;height:6px}#slabel{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%}
 .chip{border:1px solid var(--bd);background:var(--p);color:var(--tx);border-radius:99px;padding:6px 14px;font-size:13px;cursor:pointer}
 .chip.ok{color:var(--g);border-color:#1f5a3a;background:#0f2a1c}.chip.no{color:var(--y);border-color:#6b5316;background:#2a2108}
 main{max-width:1100px;margin:0 auto;padding:0 20px 80px}
@@ -69,6 +70,7 @@ dialog::backdrop{background:#000a}
   <span class="sp"></span>
   <span id="ready" class="chip no"></span>
   <button class="chip" id="setbtn">⚙ Cài đặt model</button>
+  <div id="strip" hidden><div class="bar"><i id="sbar"></i></div><span id="slabel"></span></div>
 </header>
 <main>
   <section class="hero">
@@ -122,7 +124,7 @@ dialog::backdrop{background:#000a}
     <details><summary>Nhật ký chi tiết</summary><pre id="log"></pre></details>
   </section>
 
-  <section class="pn" id="final" hidden><h2>Video hoàn chỉnh</h2><video id="fv" controls preload="metadata"></video></section>
+  <section class="pn" id="final" hidden><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Video hoàn chỉnh</h2><a class="chip" href="/files/final" download="roblox_story.mp4" style="text-decoration:none">⬇ Tải video</a></div><video id="fv" controls preload="metadata"></video></section>
 </main>
 
 <dialog id="dlg">
@@ -168,9 +170,14 @@ function render(){$("#list").replaceChildren(...data.scenes.map(card));$("#title
  const c=[].concat(data.scenes[0]?.caption||"")[0];if(c)$("#pcap").textContent=c;clipKey="";total();paint()}
 async function save(){collect();await api("/api/scenes",{method:"PUT",body:JSON.stringify(data)})}
 
+let tt;$("#list").addEventListener("input",()=>{clearTimeout(tt);tt=setTimeout(()=>{if(!st.running)save().then(()=>msg("Đã tự lưu")).catch(()=>{})},900)});
+const ide=$("#idea");try{ide.value=localStorage.getItem("bs_idea")||""}catch{}
+ide.oninput=()=>{try{localStorage.setItem("bs_idea",ide.value)}catch{}};
+ide.onkeydown=e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))$("#gen").click()};
 $("#save").onclick=()=>save().then(()=>msg("Đã lưu kịch bản")).catch(e=>msg(e.message,1));
 $("#add").onclick=()=>{collect();data.scenes.push({id:data.scenes.length+1,seconds:8,caption:"",prompt:""});render()};
 $("#gen").onclick=async()=>{const idea=$("#idea").value.trim();if(!idea)return msg("Nhập ý tưởng trước.",1);if(!cfg.llmKey)return openSet("Cần API key cho AI viết kịch bản.");
+ if(collect().scenes.some(s=>s.prompt)&&!confirm("Kịch bản hiện tại sẽ bị thay bằng kịch bản mới. Tiếp tục?"))return;
  const b=$("#gen");b.disabled=true;b.textContent="Đang viết kịch bản…";
  try{const j=await api("/api/script",{method:"POST",body:JSON.stringify({idea,count:+$("#cnt").value,provider:{type:PRE[cfg.preset].type,baseUrl:cfg.baseUrl,model:cfg.model,key:cfg.llmKey}})});
   data={title:j.title,scenes:j.scenes};render();await save();msg("Đã viết kịch bản. Kiểm tra rồi bấm Tạo video.")}catch(e){msg(e.message,1)}
@@ -178,13 +185,14 @@ $("#gen").onclick=async()=>{const idea=$("#idea").value.trim();if(!idea)return m
 
 async function run(cmd,o={}){try{await save();const b={cmd};
  if(cmd==="make"){if(!cfg.agnesKey){prog.chain=false;return openSet("Cần API key Agnes để tạo video.")}b.key=cfg.agnesKey;b.force=!!o.force;if(o.only)b.only=o.only}else b.burn=$("#burn").checked;
- await api("/api/run",{method:"POST",body:JSON.stringify(b)});st.running=true;prog.cmd=cmd;paint()}catch(e){prog.chain=false;msg(e.message,1)}}
+ await api("/api/run",{method:"POST",body:JSON.stringify(b)});st.running=true;prog.cmd=cmd;paint();loop()}catch(e){prog.chain=false;msg(e.message,1)}}
 $("#go").onclick=()=>{prog.chain=true;run("make",{force:$("#force").checked})};
 $("#concat").onclick=()=>run("concat");
 $("#stop").onclick=()=>{prog.chain=false;api("/api/stop",{method:"POST",body:"{}"}).catch(e=>msg(e.message,1))};
 
 function parse(l){let m;
- if(m=/chạy: (\w+)/.exec(l)){prog.cmd=m[1];prog.code=null;prog.scene=0;prog.pct=0}
+ if(!/──/.test(l)&&/^(error|Error|Chạy|thiếu|Thiếu)|lỗi/.test(l))prog.err=l.replace(/^error:\s*/i,"").slice(0,140);
+ if(m=/chạy: (\w+)/.exec(l)){prog.cmd=m[1];prog.code=null;prog.scene=0;prog.pct=0;prog.err=""}
  else if(m=/scene (\d+): .*(đang render|tiếp tục job)/.exec(l)){prog.scene=+m[1];prog.pct=0;prog.wait=0}
  else if(/scene (\d+): xong/.test(l)){prog.scene=0;prog.pct=0}
  else if(m=/render (\d+)%/.exec(l))prog.pct=+m[1];
@@ -199,9 +207,12 @@ function paint(){
  $("#s2").className="st "+(mk?"on":n&&done===n?"dn":"");
  $("#s3").className="st "+(cc?"on":st.final&&!mk?"dn":"");
  const part=n?(done+(mk&&prog.scene?prog.pct/100:0))/n:0;
- $("#bar").style.width=Math.min(100,cc?92:part*85+(st.final&&!mk?15:0))+"%";
+ const pc=Math.round(Math.min(100,cc?92:part*85+(st.final&&!mk?15:0)));
  const rest=Math.max(0,Math.round(prog.wait-(Date.now()-prog.waitAt)/1000));
- $("#plabel").textContent=mk&&prog.scene?`Cảnh ${prog.scene}/${n} · đang render ${prog.pct}%`:mk&&rest>0&&prog.wait?`Chờ giới hạn 1 video/phút · còn ${rest}s`:cc?"Đang ghép video và chèn phụ đề…":st.running?"Đang chạy…":prog.code>0?"Có lỗi — xem nhật ký chi tiết bên dưới":st.final&&done===n&&n?"Hoàn tất ✓":`Đã có ${done}/${n} clip`;
+ const eta=mk&&n>done?` · còn ~${Math.ceil((n-done)*70/60)} phút`:"";
+ const lab=(mk&&prog.scene?`Cảnh ${prog.scene}/${n} · đang render ${prog.pct}%`:mk&&rest>0&&prog.wait?`Chờ giới hạn 1 video/phút · còn ${rest}s`:cc?"Đang ghép video và chèn phụ đề…":st.running?"Đang chạy…":prog.code>0?"Có lỗi: "+(prog.err||"xem nhật ký chi tiết"):st.final&&done===n&&n?"Hoàn tất ✓":`Đã có ${done}/${n} clip`)+(st.running?eta:"");
+ $("#bar").style.width=pc+"%";$("#sbar").style.width=pc+"%";$("#plabel").textContent=lab;$("#slabel").textContent=pc+"% · "+lab;
+ $("#strip").hidden=!(st.running||prog.code>0);document.title=(st.running?`(${pc}%) `:"")+"Block Story · AI Video Studio";
  $("#dots").replaceChildren(...data.scenes.map((_,i)=>{const d=document.createElement("div");const on=mk&&prog.scene===i+1;
   d.className="d "+(has(i)?"dn":on?"on":"");d.textContent=`Cảnh ${i+1} · `+(has(i)?"xong ✓":on?prog.pct+"%":st.pending.includes(i+1)?"chờ render":"chưa có");return d}));
  $$(".sc").forEach((el,i)=>{const b=el.querySelector(".bd");b.textContent=has(i)?"đã có clip":st.pending.includes(i+1)?"đang render":"chưa có clip";b.className="badge bd "+(has(i)?"ok":st.pending.includes(i+1)?"w":"")});
@@ -213,7 +224,8 @@ function paint(){
 let logPos=0;
 async function pollLog(){try{const j=await api("/api/log?from="+logPos);if(j.lines.length){const pre=$("#log"),end=pre.scrollTop+pre.clientHeight>=pre.scrollHeight-8;j.lines.forEach(parse);pre.textContent+=j.lines.join("\n")+"\n";if(end)pre.scrollTop=pre.scrollHeight}logPos=j.next}catch{}}
 async function pollSt(){try{st=await api("/api/status");paint()}catch{}}
+let lt;const loop=async()=>{clearTimeout(lt);await pollLog();await pollSt();lt=setTimeout(loop,st.running?1200:4000)};
 (async()=>{chip();try{data=await api("/api/scenes");render()}catch(e){msg("Không đọc được scenes.json: "+e.message,1)}
- await pollLog();await pollSt();setInterval(pollLog,1200);setInterval(pollSt,2000)})();
+ loop()})();
 </script>
 </body></html>

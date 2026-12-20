@@ -105,6 +105,9 @@ const server = http.createServer(async (req, res) => {
         if (only.length) args.push("--only", only.join(","));
         if (d.force) args.push("--force");
       } else if (d.cmd === "concat") {
+        const sc = JSON.parse(fs.readFileSync(SCENES, "utf8")).scenes || [];
+        const miss = sc.filter((s) => !fs.existsSync(path.join(CLIPS, `scene_${String(s.id).padStart(2, "0")}.mp4`))).map((s) => s.id);
+        if (miss.length) return json(res, 400, { error: `Chưa có clip cho cảnh ${miss.join(", ")}. Hãy tạo clip trước.` });
         if (d.burn) args.push("--burn-captions");
       } else return json(res, 400, { error: "cmd không hợp lệ" });
       push(`──── chạy: ${d.cmd} ────`);
