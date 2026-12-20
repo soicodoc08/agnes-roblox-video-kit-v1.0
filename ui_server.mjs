@@ -121,6 +121,46 @@ const server = http.createServer(async (req, res) => {
       if (child) { child.kill(); push("──── đã yêu cầu dừng ────"); }
       return json(res, 200, { ok: true });
     }
+    if (p === "/api/script" && req.method === "POST") {
+      const d = JSON.parse(await readBody(req));
+      const pv = d.provider || {};
+      if (!String(d.idea || "").trim()) return json(res, 400, { error: "Thiếu ý tưởng" });
+      if (!pv.key || !pv.model) return json(res, 400, { error: "Thiếu API key hoặc tên model (Cài đặt model)" });
+      const n = Math.min(10, Math.max(3, Number(d.count) || 7));
+      const per = Math.max(4, Math.min(12, Math.round(60 / n)));
+      const sys = `Bạn là biên kịch video Roblox story dọc 9:16, thể loại bí ẩn/kinh dị nhẹ, hook mạnh ở cảnh 1 và twist ở cảnh cuối. Chỉ trả về DUY NHẤT một JSON: {"title":string,"scenes":[{"seconds":number,"caption":[string],"prompt":string}]}. Đúng ${n} cảnh, mỗi cảnh khoảng ${per} giây (4-12), tổng khoảng 60 giây. "caption": 1-3 dòng phụ đề tiếng Việt ngắn. "prompt": tiếng Anh, mô tả cảnh + chuyển động máy + không khí, luôn bắt đầu bằng "Roblox-style blocky R15 avatar, smooth plastic toy look, cinematic vertical 9:16 shot." để giữ style nhất quán. Không giải thích gì thêm.`;
+      let text = "";
+      if (pv.type === "anthropic") {
+        const r = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: { "x-api-key": pv.key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+          body: JSON.stringify({ model: pv.model, max_tokens: 4000, system: sys, messages: [{ role: "user", content: d.idea }] })
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return json(res, 502, { error: `Anthropic ${r.status}: ${j.error?.message || ""}` });
+        text = (j.content || []).map((c) => c.text || "").join("");
+      } else {
+        const base = String(pv.baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
+        const r = await fetch(`${base}/chat/completions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${pv.key}`, "content-type": "application/json" },
+          body: JSON.stringify({ model: pv.model, messages: [{ role: "system", content: sys }, { role: "user", content: d.idea }] })
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return json(res, 502, { error: `AI ${r.status}: ${j.error?.message || JSON.stringify(j).slice(0, 160)}` });
+        text = j.choices?.[0]?.message?.content || "";
+      }
+      let out;
+      try { out = JSON.parse((text.match(/\{[\s\S]*\}/) || [""])[0]); } catch { out = null; }
+      if (!out || !Array.isArray(out.scenes) || !out.scenes.length) return json(res, 502, { error: "AI không trả về kịch bản đúng định dạng, hãy thử lại" });
+      const scenes = out.scenes.map((s, i) => ({
+        id: i + 1,
+        seconds: Math.min(12, Math.max(4, Math.round(Number(s.seconds) || per))),
+        caption: Array.isArray(s.caption) ? s.caption.map(String) : String(s.caption || ""),
+        prompt: String(s.prompt || "").trim()
+      })).filter((s) => s.prompt);
+      return json(res, 200, { title: String(out.title || "Kịch bản mới"), scenes });
+    }
     const cm = /^\/files\/clip\/(scene_\d+\.mp4)$/.exec(p);
     if (GET && cm) return serveVideo(req, res, path.join(CLIPS, cm[1]));
     if (GET && p === "/files/final") return serveVideo(req, res, FINAL);
