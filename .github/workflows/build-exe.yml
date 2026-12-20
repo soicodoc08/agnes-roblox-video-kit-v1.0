@@ -1,0 +1,38 @@
+name: Build AgnesVideoStudio.exe
+
+# Chạy thủ công (tab Actions → Run workflow) hoặc khi push tag dạng v1.0.0.
+# Tag v* sẽ tự tạo Release kèm file zip.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Build Windows exe
+        run: bun build --compile --target=bun-windows-x64 app.mjs --outfile dist/AgnesVideoStudio.exe
+
+      - name: Zip
+        run: cd dist && zip -9 AgnesVideoStudio.zip AgnesVideoStudio.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgnesVideoStudio
+          path: dist/AgnesVideoStudio.zip
+
+      - name: Attach to Release (tag only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/AgnesVideoStudio.zip
