@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { checkClipMeta, clipMetaPath, clipPath, writeJsonAtomicSync } from "./clip_meta.mjs";
 
 const HERE = process.env.AGNES_HOME || path.dirname(fileURLToPath(import.meta.url)); // AGNES_HOME: đặt bởi app.mjs khi chạy dạng .exe
 const PORT = Number(process.env.UI_PORT || 4181);
@@ -17,6 +18,8 @@ const OUT = path.join(HERE, "out");
 const CLIPS = path.join(OUT, "clips");
 const FINAL = path.join(OUT, "roblox_horror_60s.mp4");
 const SCENES = path.join(HERE, "scenes.json");
+const TRASH = path.join(OUT, "trash");
+const CLIP_FILE_RE = /^scene_(\d+)\.mp4(?:\.part|\.meta\.json)?$/;
 
 let child = null;
 let logs = [];
@@ -61,11 +64,71 @@ function serveVideo(req, res, file) {
   });
 }
 
+const relHome = (p) => path.relative(HERE, p).split(path.sep).join("/");
+
+// Chuyển file vào out/trash/<timestamp>-<label>/ thay vì xóa thẳng (có thể khôi phục thủ công).
+function trashFiles(files, label) {
+  const existing = [...new Set(files)].filter((f) => {
+    try { return fs.statSync(f).isFile(); } catch { return false; }
+  });
+  if (!existing.length) return { removed: [], trashDir: null };
+  let dir = path.join(TRASH, `${Date.now()}-${label}`);
+  let n = 1;
+  while (fs.existsSync(dir)) dir = path.join(TRASH, `${Date.now()}-${label}-${n++}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const moved = [];
+  for (const f of existing) {
+    const base = path.basename(f);
+    try {
+      fs.renameSync(f, path.join(dir, base));
+      moved.push(base);
+    } catch (e) {
+      push(`không chuyển được ${base} vào thau: ${e.message}`);
+    }
+  }
+  if (!moved.length) {
+    try { fs.rmdirSync(dir); } catch {}
+    return { removed: [], trashDir: null };
+  }
+  return { removed: moved, trashDir: relHome(dir) };
+}
+
+function clipFilesFor(id) {
+  return [clipPath(CLIPS, id), `${clipPath(CLIPS, id)}.part`, clipMetaPath(CLIPS, id)];
+}
+
 function status() {
-  const clips = fs.existsSync(CLIPS) ? fs.readdirSync(CLIPS).filter((f) => /^scene_\d+\.mp4$/.test(f)) : [];
+  const clipFiles = fs.existsSync(CLIPS) ? fs.readdirSync(CLIPS).filter((f) => /^scene_\d+\.mp4$/.test(f)) : [];
+  const clips = clipFiles.map((f) => Number(f.match(/\d+/)[0]));
   let pending = [];
   try { pending = Object.keys(JSON.parse(fs.readFileSync(path.join(OUT, "jobs.json"), "utf8")).jobs || {}); } catch {}
-  return { running: !!child, clips: clips.map((f) => Number(f.match(/\d+/)[0])), pending: pending.map(Number), final: fs.existsSync(FINAL) };
+  const pendingIds = pending.map(Number);
+  const pendingSet = new Set(pendingIds);
+  const stale = [];
+  const staleReasons = {};
+  const orphans = [];
+  let scfg = null;
+  try { scfg = JSON.parse(fs.readFileSync(SCENES, "utf8")); } catch {}
+  const sceneIds = new Set((scfg?.scenes || []).map((s) => Number(s.id)));
+  if (scfg && Array.isArray(scfg.scenes)) {
+    const onDisk = new Set(clipFiles.map((f) => path.join(CLIPS, f)));
+    for (const s of scfg.scenes) {
+      const id = Number(s.id);
+      if (!onDisk.has(clipPath(CLIPS, id)) || pendingSet.has(id)) continue;
+      const chk = checkClipMeta(clipMetaPath(CLIPS, id), s, scfg);
+      if (!chk.fresh) {
+        stale.push(id);
+        staleReasons[id] = chk.reason;
+      }
+    }
+    if (fs.existsSync(CLIPS)) {
+      for (const f of fs.readdirSync(CLIPS)) {
+        const m = CLIP_FILE_RE.exec(f);
+        if (m && !sceneIds.has(Number(m[1]))) orphans.push(f);
+      }
+    }
+  }
+  return { running: !!child, clips, pending: pendingIds, final: fs.existsSync(FINAL), stale, staleReasons, orphans };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -91,7 +154,7 @@ const server = http.createServer(async (req, res) => {
         new Set(d.scenes.map((s) => Number(s.id))).size !== d.scenes.length;
       if (bad) return json(res, 400, { error: "Kịch bản không hợp lệ: mỗi cảnh cần id dương duy nhất, prompt và seconds từ 4 đến 12" });
       d.scenes.forEach((s) => { s.id = Number(s.id); });
-      fs.writeFileSync(SCENES, JSON.stringify(d, null, 2), "utf8");
+      writeJsonAtomicSync(SCENES, d);
       return json(res, 200, { ok: true });
     }
     if (p === "/api/status" && GET) return json(res, 200, status());
@@ -108,6 +171,7 @@ const server = http.createServer(async (req, res) => {
         const only = (d.only || []).map(Number).filter(Boolean);
         if (only.length) args.push("--only", only.join(","));
         if (d.force) args.push("--force");
+        if (d.forceStale) args.push("--force-stale");
       } else if (d.cmd === "concat") {
         const sc = JSON.parse(fs.readFileSync(SCENES, "utf8")).scenes || [];
         const miss = sc.filter((s) => !fs.existsSync(path.join(CLIPS, `scene_${String(s.id).padStart(2, "0")}.mp4`))).map((s) => s.id);
@@ -131,18 +195,35 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/reset" && req.method === "POST") {
       if (child) return json(res, 409, { error: "Đang có tác vụ chạy, hãy dừng trước khi reset." });
+      const files = [];
       if (fs.existsSync(CLIPS)) {
-        for (const f of fs.readdirSync(CLIPS)) {
-          if (/^scene_\d+\.mp4(?:\.part)?$/.test(f)) fs.rmSync(path.join(CLIPS, f), { force: true });
-        }
+        for (const f of fs.readdirSync(CLIPS)) if (CLIP_FILE_RE.test(f)) files.push(path.join(CLIPS, f));
       }
-      for (const f of ["jobs.json", "captions.ass"]) {
-        try { fs.rmSync(path.join(OUT, f), { force: true }); } catch {}
-      }
-      try { fs.rmSync(FINAL, { force: true }); } catch {}
+      for (const f of ["jobs.json", "captions.ass"]) files.push(path.join(OUT, f));
+      files.push(FINAL);
+      const tr = trashFiles(files, "reset");
       logs = []; base = 0;
-      push("──── đã reset toàn bộ tiến trình ────");
-      return json(res, 200, { ok: true });
+      push(tr.trashDir ? `──── đã reset toàn bộ tiến trình (sao lưu: ${tr.trashDir}) ────` : "──── đã reset toàn bộ tiến trình ────");
+      return json(res, 200, { ok: true, trashed: tr.removed, trashDir: tr.trashDir });
+    }
+    if (p === "/api/backup-scenes" && req.method === "POST") {
+      let d = {};
+      try { d = JSON.parse((await readBody(req)) || "{}"); } catch {}
+      const label = String(d.label || "scenes").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "scenes";
+      if (!fs.existsSync(SCENES)) return json(res, 200, { ok: true, trashDir: null });
+      let dir = path.join(TRASH, `${Date.now()}-${label}`);
+      let n = 1;
+      while (fs.existsSync(dir)) dir = path.join(TRASH, `${Date.now()}-${label}-${n++}`);
+      fs.mkdirSync(dir, { recursive: true });
+      try {
+        fs.copyFileSync(SCENES, path.join(dir, "scenes.json"));
+      } catch (e) {
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+        return json(res, 500, { error: `Không sao lưu được scenes.json: ${e.message}` });
+      }
+      const rel = relHome(dir);
+      push(`──── sao lưu scenes.json: ${rel}/scenes.json ────`);
+      return json(res, 200, { ok: true, trashDir: rel });
     }
     if (p === "/api/cleanup" && req.method === "POST") {
       if (child) return json(res, 409, { error: "Đang có tác vụ chạy, hãy dừng trước khi dọn clip." });
@@ -153,30 +234,25 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         return json(res, 500, { error: `Không đọc được scenes.json: ${e.message}` });
       }
-      const removed = [];
+      const files = [];
       if (fs.existsSync(CLIPS)) {
         for (const f of fs.readdirSync(CLIPS)) {
-          const m = /^scene_(\d+)\.mp4(?:\.part)?$/.exec(f);
+          const m = CLIP_FILE_RE.exec(f);
           if (!m || keep.has(Number(m[1]))) continue;
-          try {
-            fs.rmSync(path.join(CLIPS, f), { force: true });
-            removed.push(f);
-          } catch {}
+          files.push(path.join(CLIPS, f));
         }
       }
-      if (removed.length) push(`──── dọn clip không dùng: ${removed.join(", ")} ────`);
-      return json(res, 200, { ok: true, removed });
+      const tr = trashFiles(files, "cleanup");
+      if (tr.removed.length) push(`──── dọn clip không dùng: ${tr.removed.join(", ")} → ${tr.trashDir} ────`);
+      return json(res, 200, { ok: true, removed: tr.removed, trashDir: tr.trashDir });
     }
     const clipDel = /^\/api\/clip\/(\d+)$/.exec(p);
     if (clipDel && req.method === "DELETE") {
       if (child) return json(res, 409, { error: "Đang có tác vụ chạy, hãy dừng trước khi xóa clip." });
       const id = Number(clipDel[1]);
-      const f = path.join(CLIPS, "scene_" + String(id).padStart(2, "0") + ".mp4");
-      for (const x of [f, `${f}.part`]) {
-        try { fs.rmSync(x, { force: true }); } catch {}
-      }
-      push("──── xóa clip " + id + " ────");
-      return json(res, 200, { ok: true });
+      const tr = trashFiles(clipFilesFor(id), `clip-${id}`);
+      push(`──── xóa clip ${id}${tr.trashDir ? ` (sao lưu: ${tr.trashDir})` : ""} ────`);
+      return json(res, 200, { ok: true, trashed: tr.removed, trashDir: tr.trashDir });
     }
     if (p === "/api/script" && req.method === "POST") {
       const d = JSON.parse(await readBody(req));

@@ -15,11 +15,11 @@
  */
 import fs from "node:fs/promises";
 import { existsSync } from "node:fs";
-import crypto from "node:crypto";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
+import { checkClipMeta, clipMetaFor, clipMetaPath, clipPath, jobSig, scenePrompt, writeJsonAtomic } from "./clip_meta.mjs";
 
 const HERE = process.env.AGNES_HOME || path.dirname(fileURLToPath(import.meta.url)); // AGNES_HOME: đặt bởi app.mjs khi chạy dạng .exe
 // Ưu tiên biến môi trường, rồi ffmpeg.exe/ffprobe.exe đặt cạnh chương trình, rồi PATH.
@@ -94,31 +94,6 @@ function apiKey() {
     process.exit(2);
   }
   return key;
-}
-
-// Mô tả nhân vật cố định được prepend vào prompt mọi cảnh. Bỏ các mệnh đề đã có
-// nguyên văn trong prompt cảnh để tránh lặp style (vd: "blocky R15", "gray hoodie").
-function normPromptText(s) {
-  return String(s || "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
-function scenePrompt(scene, cfg) {
-  const base = String(scene.prompt || "").trim();
-  const character = String(cfg.character || "").trim();
-  if (!character) return base;
-  if (!base) return character;
-  const baseNorm = ` ${normPromptText(base)} `;
-  const charNorm = normPromptText(character);
-  if (charNorm && baseNorm.includes(` ${charNorm} `)) return base;
-  const clauses = character.split(/[,;.\n]+/).map((x) => x.trim()).filter(Boolean);
-  const missing = clauses.filter((cl) => {
-    const n = normPromptText(cl);
-    return n && !baseNorm.includes(` ${n} `);
-  });
-  if (!missing.length) return base;
-  return `${missing.join(", ")}\n${base}`;
 }
 
 async function createJob(key, scene, cfg) {
@@ -221,19 +196,6 @@ async function download(url, file, key) {
   return buf.length;
 }
 
-// ---------- jobs.json (resume) ----------
-// Chỉ lưu video_id + chữ ký kịch bản của từng scene. KHÔNG lưu API key.
-function jobSig(scene, cfg) {
-  const parts = [
-    cfg.model || "agnes-video-2.5-flash",
-    scenePrompt(scene, cfg),
-    String(scene.seconds),
-    cfg.size || "720P",
-    cfg.aspectRatio || "9:16"
-  ];
-  return crypto.createHash("sha1").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
-}
-
 async function loadJobs(file) {
   try {
     const j = JSON.parse(await fs.readFile(file, "utf8"));
@@ -248,14 +210,11 @@ async function saveJobs(file, jobs) {
     await fs.rm(file, { force: true });
     return;
   }
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify({ jobs }, null, 2), "utf8");
-  await fs.rename(tmp, file);
+  await writeJsonAtomic(file, { jobs });
 }
 
 // ---------- make ----------
-async function make({ key, scenes, clipsDir, jobsFile, only, force, dryRun, cfg }) {
+async function make({ key, scenes, clipsDir, jobsFile, only, force, forceStale, dryRun, cfg }) {
   await fs.mkdir(clipsDir, { recursive: true });
   const jobs = dryRun ? {} : await loadJobs(jobsFile);
   // Giữ đúng khoảng cách 1 video/phút kể cả khi job trước được tạo ở lần chạy trước.
@@ -263,14 +222,26 @@ async function make({ key, scenes, clipsDir, jobsFile, only, force, dryRun, cfg 
 
   for (const s of scenes) {
     if (only.length && !only.includes(s.id)) continue;
-    const file = path.join(clipsDir, `scene_${String(s.id).padStart(2, "0")}.mp4`);
+    const file = clipPath(clipsDir, s.id);
+    const exists = existsSync(file);
+    const chk = exists ? checkClipMeta(clipMetaPath(clipsDir, s.id), s, cfg) : null;
+    const stale = !!exists && !chk.fresh;
+    const sig = jobSig(s, cfg);
+    const saved = jobs[s.id];
+    // Job đã tạo cho đúng kịch bản hiện tại nhưng clip cũ chưa được thay (bị tắt giữa chừng)
+    // → tiếp tục job thay vì giữ clip cũ.
+    const resumeStale = stale && !!saved && !force && saved.sig === sig;
 
-    if (existsSync(file) && !force) {
-      if (jobs[s.id]) {
-        delete jobs[s.id]; // clip đã có → job ghi nhớ không còn cần
+    if (exists && !force && !(forceStale && stale) && !resumeStale) {
+      if (saved) {
+        delete jobs[s.id]; // job không còn cần (clip hiện tại đã khớp kịch bản hoặc job thuộc kịch bản cũ)
         await saveJobs(jobsFile, jobs);
       }
-      log(`scene ${s.id}: đã có, bỏ qua (dùng --force để làm lại)`);
+      if (stale) {
+        log(`scene ${s.id}: đã có clip nhưng khác kịch bản/cài đặt hiện tại (${chk.reason}) — giữ clip cũ, dùng --force hoặc --force-stale để làm lại`);
+      } else {
+        log(`scene ${s.id}: đã có, bỏ qua (dùng --force để làm lại)`);
+      }
       continue;
     }
     if (dryRun) {
@@ -279,9 +250,7 @@ async function make({ key, scenes, clipsDir, jobsFile, only, force, dryRun, cfg 
       continue;
     }
 
-    const sig = jobSig(s, cfg);
     let videoId = null;
-    const saved = jobs[s.id];
     if (saved && !force) {
       if (saved.sig === sig) {
         videoId = saved.videoId;
@@ -362,6 +331,11 @@ async function make({ key, scenes, clipsDir, jobsFile, only, force, dryRun, cfg 
     if (!info.dur) {
       await fs.rm(file, { force: true });
       throw new Error(`clip tải về không hợp lệ (không đọc được thời lượng): ${path.basename(file)}`);
+    }
+    try {
+      await writeJsonAtomic(clipMetaPath(clipsDir, s.id), clipMetaFor(s, cfg));
+    } catch (e) {
+      log(`scene ${s.id}: cảnh báo không ghi được metadata clip (${e.message}) — UI sẽ coi clip là cũ`);
     }
     delete jobs[s.id];
     await saveJobs(jobsFile, jobs);
@@ -450,10 +424,12 @@ async function concat({ scenes, clipsDir, outFile, outDir, burnCaptions, font, c
   const files = [];
   const durs = [];
   for (const s of scenes) {
-    const f = path.join(clipsDir, `scene_${String(s.id).padStart(2, "0")}.mp4`);
+    const f = clipPath(clipsDir, s.id);
     if (!existsSync(f)) throw new Error(`thiếu clip: ${f}\nChạy "node agnes.mjs make" trước.`);
     const info = await probe(f);
     if (!info.dur) throw new Error(`không đọc được thời lượng: ${f}`);
+    const chk = checkClipMeta(clipMetaPath(clipsDir, s.id), s, cfg);
+    if (!chk.fresh) log(`cảnh báo: clip cảnh ${s.id} cũ (${chk.reason}) — nên chạy make --force-stale trước khi ghép`);
     files.push(f);
     durs.push(info.dur);
   }
@@ -530,6 +506,7 @@ const outFile = path.resolve(opt("out-file", path.join(outDir, "roblox_horror_60
 const only = String(opt("only", "")).split(",").map((x) => Number(x.trim())).filter(Boolean);
 const dryRun = flag("dry-run");
 const force = flag("force");
+const forceStale = flag("force-stale");
 const burnCaptions = flag("burn-captions");
 const font = opt("font", "Segoe UI");
 const captionMarginRaw = opt("caption-margin", null);
@@ -541,7 +518,7 @@ const outCfg = `${cfg.aspectRatio || "9:16"} · ${cfg.fps || 24}fps`;
 log(`kịch bản: ${scenes.length} scene · ${totalSec}s · model ${cfg.model || "agnes-video-2.5-flash"} · ${cfg.size || "720P"} · ${outCfg}`);
 
 if (cmd === "make" || cmd === "all") {
-  await make({ key: dryRun ? "" : apiKey(), scenes, clipsDir, jobsFile, only, force, dryRun, cfg });
+  await make({ key: dryRun ? "" : apiKey(), scenes, clipsDir, jobsFile, only, force, forceStale, dryRun, cfg });
 }
 if (cmd === "concat" || cmd === "all") {
   await concat({ scenes, clipsDir, outFile, outDir, burnCaptions, font, captionMargin, cfg });
