@@ -65,7 +65,7 @@
 65	  const clips = fs.existsSync(CLIPS) ? fs.readdirSync(CLIPS).filter((f) => /^scene_\d+\.mp4$/.test(f)) : [];
 66	  let pending = [];
 67	  try { pending = Object.keys(JSON.parse(fs.readFileSync(path.join(OUT, "jobs.json"), "utf8")).jobs || {}); } catch {}
-68	  return { running: !!child, clips: clips.map(c => c.id), clipsDetail: clips, pending: pending.map(Number), final: fs.existsSync(FINAL), ffmpeg: ffmpegChecked };
+68	  return { running: !!child, clips: clips.map((f) => Number(f.match(/\d+/)[0])), pending: pending.map(Number), final: fs.existsSync(FINAL) };
 69	}
 70	
 71	const server = http.createServer(async (req, res) => {
@@ -124,7 +124,28 @@
 124	      if (child) { child.kill(); push("──── đã yêu cầu dừng ────"); }
 125	      return json(res, 200, { ok: true });
 126	    }
-127	    if (p === "/api/script" && req.method === "POST") {
+127	    if (p === "/api/reset" && req.method === "POST") {
+      if (child) return json(res, 409, { error: "Đang có tác vụ chạy, hãy dừng trước khi reset." });
+      if (fs.existsSync(CLIPS)) {
+        for (const f of fs.readdirSync(CLIPS)) {
+          if (/^scene_\d+\.mp4$/.test(f)) fs.rmSync(path.join(CLIPS, f), { force: true });
+        }
+      }
+      try { fs.rmSync(path.join(OUT, "jobs.json"), { force: true }); } catch {}
+      try { fs.rmSync(FINAL, { force: true }); } catch {}
+      logs = []; base = 0; ffmpegChecked = false;
+      push("──── đã reset toàn bộ tiến trình ────");
+      return json(res, 200, { ok: true });
+    }
+    const clipDel = /^\/api\/clip\/(\d+)$/.exec(p);
+    if (clipDel && req.method === "DELETE") {
+      if (child) return json(res, 409, { error: "Đang có tác vụ chạy, hãy dừng trước khi xóa clip." });
+      const id = Number(clipDel[1]);
+      const f = path.join(CLIPS, "scene_" + String(id).padStart(2, "0") + ".mp4");
+      try { fs.rmSync(f, { force: true }); push("──── xóa clip " + id + " ────"); } catch {}
+      return json(res, 200, { ok: true });
+    }
+    if (p === "/api/script" && req.method === "POST") {
 128	      const d = JSON.parse(await readBody(req));
 129	      const pv = d.provider || {};
 130	      if (!String(d.idea || "").trim()) return json(res, 400, { error: "Thiếu ý tưởng" });
