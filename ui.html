@@ -160,7 +160,7 @@ let data={scenes:[]},st={clips:[],pending:[],running:false,final:false},clipKey=
 let prog={cmd:"",scene:0,pct:0,wait:0,waitAt:0,code:null,chain:false};
 
 function card(s,i){const el=document.createElement("div");el.className="sc";
- el.innerHTML=`<header><b>Cảnh ${i+1}</b><span class="badge bd"></span><label class="k">giây <input type="number" class="sn" min="4" max="12"></label><button class="sec rg" type="button">Tạo lại</button><button class="sec dl" type="button">Xóa</button></header><div class="g2"><div><label class="lbl">Phụ đề (tiếng Việt)</label><textarea class="cp" rows="3"></textarea></div><div><label class="lbl">Prompt (tiếng Anh)</label><textarea class="pr" rows="3"></textarea></div></div><div class="vid"></div>`;
+ el.innerHTML=`<header><b>Cảnh ${i+1}</b><span class="badge bd"></span><label class="k">giây <input type="number" class="sn" min="4" max="12"></label><button class="sec rg" type="button">Tạo lại</button><button class="sec dc" type="button">Xóa clip</button><button class="sec dl" type="button">Xóa</button></header><div class="g2"><div><label class="lbl">Phụ đề (tiếng Việt)</label><textarea class="cp" rows="3"></textarea></div><div><label class="lbl">Prompt (tiếng Anh)</label><textarea class="pr" rows="3"></textarea></div></div><div class="vid"></div>`;
  el.querySelector(".sn").value=s.seconds;el.querySelector(".cp").value=[].concat(s.caption??"").join("\n");el.querySelector(".pr").value=s.prompt||"";
  el.querySelector(".sn").oninput=total;
  el.querySelector(".dl").onclick=()=>{if(!confirm(`Xóa cảnh ${i+1}? Số thứ tự các cảnh sau sẽ đổi.`))return;collect();data.scenes.splice(i,1);render()};
