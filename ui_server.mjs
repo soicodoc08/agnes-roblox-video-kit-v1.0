@@ -43,7 +43,49 @@ async function checkFFmpeg() {
   }
 }
 
+// ffmpeg/ffprobe
+const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
+const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
+
+function runBin(bin, args) {
+  return new Promise((ok, no) => {
+    const p = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "", err = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (err += d));
+    p.on("close", (code) => code === 0 ? ok({ out, err }) : no(new Error(err || `exit ${code}`)));
+    p.on("error", no);
+  });
+}
+
+async function checkFFmpeg() {
+  try {
+    await runBin(FFMPEG, ["-version"]);
+    await runBin(FFPROBE, ["-version"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function probeFile(file) {
+  try {
+    const st = fs.statSync(file);
+    const size = st.size;
+    const r = spawnSync(FFPROBE, ["-v","error","-show_entries","format=duration","-of","json",file], { encoding: "utf8" });
+    if (r.status === 0 && r.stdout) {
+      const j = JSON.parse(r.stdout);
+      const dur = Number(j.format?.duration) || 0;
+      return { dur, size };
+    }
+    return { dur: 0, size };
+  } catch {
+    return { dur: 0, size: 0 };
+  }
+}
+
 let child = null;
+let ffmpegChecked = false;
 let ffmpegChecked = false;
 let logs = [];
 let base = 0; // số dòng log đã bị cắt bớt
