@@ -117,9 +117,11 @@ dialog::backdrop{background:#000a}
       <button id="go">▶ Tạo video</button>
       <button class="sec" id="concat">Chỉ ghép lại</button>
       <button class="bad" id="stop" disabled>Dừng</button>
+      <button class="sec bad" id="reset">🗑 Reset tất cả</button>
       <label class="k"><input type="checkbox" id="force"> Làm lại cả clip đã có</label>
       <label class="k"><input type="checkbox" id="burn" checked> Chèn phụ đề</label>
     </div>
+    <p id="ffmpeg-warn" class="hint" style="color:var(--r);display:none;margin:10px 0 0">⚠ Thiếu ffmpeg/ffprobe trên máy. Vui lòng cài đặt và thêm vào PATH (hoặc đặt FFMPEG_PATH/FFPROBE_PATH) trước khi tạo video.</p>
     <p class="hint" style="margin:10px 0 0">Bản free giới hạn 1 video/phút nên 7 cảnh mất khoảng 7–10 phút. Job đang render được nhớ lại, chạy lại không tốn thêm quota.</p>
     <details><summary>Nhật ký chi tiết</summary><pre id="log"></pre></details>
   </section>
