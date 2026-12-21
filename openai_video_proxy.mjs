@@ -22,11 +22,22 @@
  *
  * Chạy:  node openai_video_proxy.mjs [--port 4180] [--upstream https://apihub.agnes-ai.com] [--model agnes-video-2.5-flash]
  *                                    [--min-interval 62000] [--retry-delay 60000] [--state-file out/proxy_jobs.json|none]
+ *                                    [--upstream-timeout 30000] [--orphan-timeout 600000]
  * App chỉ cần đặt Base URL = http://127.0.0.1:4180/v1 và API key = key Agnes thật.
  *
- * Về API key: key lấy từ header Authorization của app. Job đang chờ trong hàng đợi giữ key trong RAM
- * cho tới khi gửi đi; key KHÔNG bao giờ được ghi ra đĩa. File trạng thái chỉ lưu {id nội bộ → id Agnes}
- * để poll tiếp được sau khi khởi động lại proxy. Job còn đang chờ trong hàng đợi thì mất khi proxy tắt.
+ * Độ bền:
+ *   - Mọi request lên Agnes có timeout (--upstream-timeout, mặc định 30s) nên Agnes treo không làm kẹt proxy.
+ *     Timeout khi TẠO job không được tự thử lại (job có thể đã được tạo → tránh tạo trùng, tốn quota);
+ *     app nhận lỗi 504.
+ *   - Job còn xếp hàng mà app không hỏi trạng thái trong --orphan-timeout (mặc định 10 phút, 0 = tắt) bị bỏ,
+ *     để đóng app không làm proxy vẫn gửi job lên Agnes và tốn quota.
+ *   - DELETE {baseUrl}/videos/{id} hủy job đang xếp hàng (job đã gửi lên Agnes chỉ bị quên phía proxy).
+ *   - size bất kỳ được đổi về tỉ lệ Agnes hỗ trợ gần nhất (21:9, 16:9, 4:3, 1:1, 3:4, 9:16).
+ *
+ * Về API key: key lấy từ header Authorization của app và KHÔNG bao giờ được ghi ra đĩa. Job đang chờ giữ key
+ * trong RAM tới khi gửi đi. File trạng thái lưu {id nội bộ → id Agnes} cho job đã gửi, và nội dung yêu cầu
+ * (prompt, model, seconds, ...) cho job còn chờ — không có key. Sau khi khởi động lại proxy, job còn chờ
+ * tiếp tục khi app hỏi trạng thái lần kế tiếp (proxy lấy lại key từ header của lần hỏi đó).
  */
 import http from "node:http";
 import fs from "node:fs";
@@ -54,6 +65,9 @@ const MAX_QUEUE = 100;
 const MAX_RETRIES_429 = 10; // ~10 phút chờ với retry-delay mặc định
 const MAX_RETRIES_OTHER = 3; // 5xx / lỗi mạng
 const JOB_TTL_MS = 24 * 3600 * 1000;
+const UPSTREAM_TIMEOUT_MS = Math.max(100, num(arg("upstream-timeout", process.env.AGNES_UPSTREAM_TIMEOUT_MS || 30000), 30000));
+const DOWNLOAD_TIMEOUT_MS = Math.max(UPSTREAM_TIMEOUT_MS, 120000);
+const ORPHAN_MS = Math.max(0, num(arg("orphan-timeout", process.env.AGNES_ORPHAN_TIMEOUT_MS || 600000), 600000)); // 0 = tắt
 const STATE_FILE = (() => {
   const v = arg("state-file", path.join(HERE, "out", "proxy_jobs.json"));
   return /^(none|off|false|-)$/i.test(v) ? "" : path.resolve(v);
@@ -71,6 +85,7 @@ const jobs = new Map();
 const queue = [];
 let lastCreateAt = 0;
 let submitting = false;
+let inFlight = null; // job đang được gửi lên Agnes (không được hủy / bỏ giữa chừng)
 let pumpTimer = null;
 
 // ---------- trạng thái trên đĩa (không chứa key) ----------
@@ -79,21 +94,29 @@ function loadState() {
   try {
     const j = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
     const now = Date.now();
-    let n = 0;
+    let resumed = 0;
+    let awaitingKey = 0;
     for (const [id, v] of Object.entries(j.jobs || {})) {
-      if (!v || !v.upstreamId || now - (v.createdAt || 0) > JOB_TTL_MS) continue;
-      jobs.set(id, {
+      if (!v || now - (v.createdAt || 0) > JOB_TTL_MS) continue;
+      const base = {
         id,
         model: v.model || DEFAULT_MODEL,
-        state: "submitted",
-        upstreamId: v.upstreamId,
         url: null,
         error: null,
         createdAt: v.createdAt || now,
-      });
-      n += 1;
+        lastSeenAt: now,
+      };
+      if (v.upstreamId) {
+        jobs.set(id, { ...base, state: "submitted", upstreamId: v.upstreamId });
+        resumed += 1;
+      } else if (v.body && v.body.prompt) {
+        // Job còn chờ gửi: chưa có key (không lưu ra đĩa) → vào hàng đợi khi app hỏi trạng thái lần tới.
+        jobs.set(id, { ...base, state: "queued", upstreamId: null, key: null, body: v.body, attempts: 0, nextAttemptAt: 0 });
+        awaitingKey += 1;
+      }
     }
-    if (n) log(`khôi phục ${n} job từ ${STATE_FILE}`);
+    if (resumed) log(`khôi phục ${resumed} job đã gửi từ ${STATE_FILE}`);
+    if (awaitingKey) log(`khôi phục ${awaitingKey} job đang chờ gửi — sẽ tiếp tục khi app hỏi trạng thái (cần key từ app)`);
   } catch {
     // chưa có file hoặc file hỏng → bắt đầu trống
   }
@@ -108,6 +131,7 @@ function saveState() {
       continue;
     }
     if (j.state === "submitted") out[id] = { model: j.model, upstreamId: j.upstreamId, createdAt: j.createdAt };
+    else if (j.state === "queued") out[id] = { model: j.model, body: j.body, createdAt: j.createdAt }; // không có key
   }
   if (!STATE_FILE) return;
   try {
@@ -182,17 +206,29 @@ function parseMultipart(buf, boundary) {
   return { fields, files };
 }
 
-/** "720x1280" -> "9:16"; "1280x720" -> "16:9". */
+/** Tỉ lệ khung hình Agnes Video 2.5 Flash chấp nhận (tỉ lệ khác bị lỗi HTTP 400). */
+const ASPECTS = [
+  ["21:9", 21 / 9],
+  ["16:9", 16 / 9],
+  ["4:3", 4 / 3],
+  ["1:1", 1],
+  ["3:4", 3 / 4],
+  ["9:16", 9 / 16],
+];
+
+/** "720x1280" -> "9:16"; "1280x720" -> "16:9"; size lạ (vd. "1024x1792") -> tỉ lệ hỗ trợ gần nhất. */
 function aspectFromSize(sizeStr) {
   const m = /^(\d+)\s*x\s*(\d+)$/i.exec(String(sizeStr || "").trim());
   if (!m) return "9:16";
   const w = Number(m[1]);
   const h = Number(m[2]);
   if (!w || !h) return "9:16";
-  let a = w;
-  let b = h;
-  while (b) [a, b] = [b, a % b];
-  return `${w / a}:${h / a}`;
+  const r = Math.log(w / h);
+  let best = ASPECTS[0];
+  for (const a of ASPECTS) {
+    if (Math.abs(Math.log(a[1]) - r) < Math.abs(Math.log(best[1]) - r)) best = a;
+  }
+  return best[0];
 }
 
 async function callUpstream(pathname, { method = "GET", key, body } = {}) {
@@ -203,6 +239,7 @@ async function callUpstream(pathname, { method = "GET", key, body } = {}) {
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
   const text = await res.text();
   let json = null;
@@ -221,7 +258,18 @@ async function submit(job) {
   try {
     up = await callUpstream("/v1/videos", { method: "POST", key: job.key, body: job.body });
   } catch (e) {
-    return { ok: false, status: 502, json: null, text: String(e?.message || e), transient: true };
+    // Timeout: Agnes có thể đã nhận và tạo job → KHÔNG thử lại (tránh tạo trùng, tốn quota).
+    const timedOut = e?.name === "TimeoutError" || e?.name === "AbortError";
+    return {
+      ok: false,
+      status: timedOut ? 504 : 502,
+      json: null,
+      text: timedOut
+        ? `Agnes không phản hồi sau ${UPSTREAM_TIMEOUT_MS / 1000}s khi tạo job — không tự thử lại vì job có thể đã được tạo (tránh tạo trùng)`
+        : String(e?.message || e),
+      transient: !timedOut,
+      timedOut,
+    };
   }
   if (up.status >= 400 || !up.json) {
     return {
@@ -263,18 +311,21 @@ function schedulePump() {
 
 async function pump() {
   pumpTimer = null;
+  sweepOrphans();
   if (submitting || !queue.length) return;
   const job = queue[0];
   submitting = true;
+  inFlight = job;
   let r;
   try {
     r = await submit(job);
   } finally {
     submitting = false;
+    inFlight = null;
   }
 
   if (r.ok) {
-    queue.shift();
+    removeFromQueue(job);
     markSubmitted(job, r.id);
     saveState();
     log(`hàng đợi → ${job.id} gửi lên Agnes ok (${r.id}) · còn ${queue.length} job chờ`);
@@ -285,14 +336,40 @@ async function pump() {
       job.nextAttemptAt = Date.now() + RETRY_DELAY_MS;
       log(`hàng đợi → ${job.id} lỗi ${r.status} (lần ${job.attempts}/${limit}) — thử lại sau ${Math.round(RETRY_DELAY_MS / 1000)}s`);
     } else {
-      queue.shift();
+      removeFromQueue(job);
       job.state = "failed";
       job.error = failureError(r);
       job.key = null;
+      saveState();
       log(`hàng đợi → ${job.id} thất bại: ${String(r.text).slice(0, 200)}`);
     }
   }
   schedulePump();
+}
+
+function removeFromQueue(job) {
+  const i = queue.indexOf(job);
+  if (i >= 0) queue.splice(i, 1);
+}
+
+/** Bỏ job còn xếp hàng mà app không hỏi trạng thái quá ORPHAN_MS (app đã đóng / bỏ cuộc). */
+function sweepOrphans() {
+  if (!ORPHAN_MS) return false;
+  const now = Date.now();
+  let changed = false;
+  for (const job of jobs.values()) {
+    if (job.state !== "queued" || job === inFlight || now - job.lastSeenAt <= ORPHAN_MS) continue;
+    removeFromQueue(job);
+    job.state = "failed";
+    job.key = null;
+    job.error = {
+      message: `Job bị hủy: app không hỏi trạng thái trong ${Math.round(ORPHAN_MS / 1000)}s (app đã đóng?) nên proxy không gửi lên Agnes để khỏi tốn quota`,
+    };
+    log(`hủy job ${job.id}: app không hỏi trạng thái trong ${Math.round(ORPHAN_MS / 1000)}s`);
+    changed = true;
+  }
+  if (changed) saveState();
+  return changed;
 }
 
 function createResponse(job, queuedPos) {
@@ -311,8 +388,10 @@ function createResponse(job, queuedPos) {
 
 function enqueue(job) {
   job.id = `q_${crypto.randomBytes(6).toString("hex")}`;
+  job.lastSeenAt = Date.now();
   jobs.set(job.id, job);
   queue.push(job);
+  saveState();
   schedulePump();
   return queue.length;
 }
@@ -423,13 +502,32 @@ async function handle(req, res) {
 
       schedulePump();
       log(`create lỗi upstream ${r.status}: ${String(r.text).slice(0, 200)}`);
-      return sendJson(res, r.status >= 400 && r.status < 500 ? r.status : 502, r.json || errBody(String(r.text).slice(0, 400)));
+      const code = r.timedOut ? 504 : r.status >= 400 && r.status < 500 ? r.status : 502;
+      return sendJson(res, code, r.json || errBody(String(r.text).slice(0, 400)));
     }
 
     const pos = enqueue(job);
     const waitS = Math.max(0, Math.ceil((lastCreateAt + MIN_INTERVAL_MS - Date.now()) / 1000));
     log(`create → ${job.id} vào hàng đợi (vị trí ${pos}, ~${waitS}s+) · ${model} · ${seconds}s · ${aspect} · ${refNote}`);
     return sendJson(res, 200, createResponse(job, pos));
+  }
+
+  // DELETE .../videos/{id} — hủy job (OpenAI Videos API)
+  const deleteM = /\/videos\/([^/]+)$/.exec(pathname);
+  if (req.method === "DELETE" && deleteM) {
+    if (!bearer(req)) return sendJson(res, 401, errBody("Thiếu Authorization"));
+    const id = decodeURIComponent(deleteM[1]);
+    const job = jobs.get(id);
+    if (!job) return sendJson(res, 404, errBody("Không tìm thấy job"));
+    if (job === inFlight) return sendJson(res, 409, errBody("Job đang được gửi lên Agnes, thử lại sau vài giây"));
+    const wasQueued = job.state === "queued";
+    removeFromQueue(job);
+    job.key = null;
+    jobs.delete(id);
+    saveState();
+    schedulePump();
+    log(`DELETE ${id} → ${wasQueued ? "hủy job đang xếp hàng" : "quên job (job đã gửi lên Agnes, proxy không gọi API hủy)"}`);
+    return sendJson(res, 200, { id, object: "video.deleted", deleted: true });
   }
 
   // GET .../videos/{id}/content — tải MP4
@@ -449,9 +547,10 @@ async function handle(req, res) {
     }
     if (!job.url) return sendJson(res, 404, errBody("Video chưa có url tải về"));
 
-    let dl = await fetch(job.url);
+    const dlSignal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+    let dl = await fetch(job.url, { signal: dlSignal });
     if (!dl.ok && (dl.status === 401 || dl.status === 403)) {
-      dl = await fetch(job.url, { headers: { Authorization: `Bearer ${key}` } });
+      dl = await fetch(job.url, { headers: { Authorization: `Bearer ${key}` }, signal: dlSignal });
     }
     if (!dl.ok) return sendJson(res, 502, errBody(`Tải video từ Agnes lỗi HTTP ${dl.status}`));
     const buf = Buffer.from(await dl.arrayBuffer());
@@ -471,6 +570,15 @@ async function handle(req, res) {
     if (!job) return sendJson(res, 404, errBody("Job không còn trong proxy (proxy đã khởi động lại khi job còn chờ?). Hãy tạo lại video."));
 
     if (job.state === "queued") {
+      job.lastSeenAt = Date.now();
+      if (!job.key) {
+        // Job khôi phục sau khi proxy khởi động lại: lấy key từ lần hỏi này (key không được lưu ra đĩa).
+        job.key = key;
+        queue.push(job);
+        queue.sort((a, b) => a.createdAt - b.createdAt);
+        schedulePump();
+        log(`job ${id} tiếp tục xếp hàng sau khi proxy khởi động lại`);
+      }
       return sendJson(res, 200, {
         id,
         object: "video",
@@ -512,6 +620,13 @@ async function handle(req, res) {
 
 loadState();
 
+if (ORPHAN_MS) {
+  const everyMs = Math.min(30000, Math.max(100, Math.floor(ORPHAN_MS / 4)));
+  setInterval(() => {
+    if (sweepOrphans()) schedulePump();
+  }, everyMs).unref();
+}
+
 const server = http.createServer((req, res) => {
   handle(req, res).catch((err) => {
     log(`lỗi: ${err?.message || err}`);
@@ -524,5 +639,10 @@ server.listen(PORT, HOST, () => {
   log(`proxy sẵn sàng tại http://${HOST}:${PORT}/v1  →  ${UPSTREAM} (${DEFAULT_MODEL})`);
   log("Trong Block Story Studio: Base URL = http://127.0.0.1:" + PORT + "/v1 · API key = key Agnes · Model = " + DEFAULT_MODEL);
   log(`Hàng đợi: gửi lên Agnes cách nhau tối thiểu ${Math.round(MIN_INTERVAL_MS / 1000)}s, tự thử lại khi gặp 429.`);
+  log(
+    `Timeout gọi Agnes ${UPSTREAM_TIMEOUT_MS / 1000}s · job xếp hàng bị hủy nếu app không hỏi trạng thái trong ${
+      ORPHAN_MS ? `${Math.round(ORPHAN_MS / 1000)}s` : "∞ (tắt)"
+    }.`
+  );
   log("Giữ cửa sổ này mở trong lúc tạo video. Ctrl+C để dừng.");
 });
