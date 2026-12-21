@@ -191,6 +191,7 @@ async function run(cmd,o={}){try{await save();const b={cmd};
 $("#go").onclick=()=>{prog.chain=true;run("make",{force:$("#force").checked})};
 $("#concat").onclick=()=>run("concat");
 $("#stop").onclick=()=>{prog.chain=false;api("/api/stop",{method:"POST",body:"{}"}).catch(e=>msg(e.message,1))};
+$("#reset").onclick=async()=>{if(!confirm("Xóa toàn bộ clip đã tạo, jobs.json và video cuối? Hành động không hoàn tác."))return;try{await api("/api/reset",{method:"POST"});st=await api("/api/status");paint();msg("Đã reset tất cả.")}catch(e){msg(e.message,1)}};
 
 function parse(l){let m;
  if(!/──/.test(l)&&/^(error|Error|Chạy|thiếu|Thiếu)|lỗi/.test(l))prog.err=l.replace(/^error:\s*/i,"").slice(0,140);
