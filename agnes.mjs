@@ -420,6 +420,17 @@ async function concat({ scenes, clipsDir, outFile, outDir, burnCaptions, font, c
   return info;
 }
 
+// ---------- kiem tra ffmpeg/ffprobe truoc khi thuc thi ----------
+async function checkFFmpeg() {
+  try {
+    await run(FFMPEG, ["-version"]);
+    await run(FFPROBE, ["-version"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------- main ----------
 const scenesFile = path.resolve(opt("scenes", path.join(HERE, "scenes.json")));
 const cfg = JSON.parse(await fs.readFile(scenesFile, "utf8"));
