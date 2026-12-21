@@ -454,6 +454,20 @@ const jobsFile = path.join(outDir, "jobs.json");
 const totalSec = scenes.reduce((a, s) => a + Number(s.seconds || 0), 0);
 log(`kịch bản: ${scenes.length} scene · ${totalSec}s · model ${cfg.model || "agnes-video-2.5-flash"} · ${cfg.size || "720P"} ${cfg.aspectRatio || "9:16"}`);
 
+// Kiem tra ffmpeg/ffprobe truoc khi lam thuc te (tru dry-run chi xem truoc)
+if (!dryRun && (cmd === "make" || cmd === "concat" || cmd === "all")) {
+  const ffOk = await checkFFmpeg();
+  if (!ffOk) {
+    console.error(
+      "Thieu ffmpeg/ffprobe.\n" +
+      "  Cai dat ffmpeg tu https://ffmpeg.org/download.html va them vao PATH,\n" +
+      "  hoac dat bien moi truong FFMPEG_PATH / FFPROBE_PATH dan den ffmpeg.exe/ffprobe.exe.\n" +
+      "  Neu chay dang .exe, dat ffmpeg.exe/ffprobe.exe cung thu muc voi file .exe."
+    );
+    process.exit(1);
+  }
+}
+
 if (cmd === "make" || cmd === "all") {
   await make({ key: dryRun ? "" : apiKey(), scenes, clipsDir, jobsFile, only, force, dryRun, cfg });
 }
