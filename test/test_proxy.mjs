@@ -4,6 +4,9 @@
  *         poll /v1/videos/{id}, tải /content và bytes khớp file mẫu.
  * Phần 2: hàng đợi — Agnes trả 429 / tạo job dồn dập → proxy nhận job ngay (id "q_..."), gửi lên Agnes
  *         theo thứ tự cách nhau --min-interval, lưu {id → id Agnes} (không lưu key) và khôi phục sau khi khởi động lại.
+ * Phần 3: Agnes treo khi tạo job → proxy timeout (504), không tự thử lại, job sau vẫn chạy.
+ * Phần 4: DELETE hủy job đang xếp hàng; job app không hỏi trạng thái bị bỏ (khỏi tốn quota); tỉ lệ khung hình lạ.
+ * Phần 5: job đang chờ gửi sống sót qua khởi động lại proxy (không lưu key; lấy lại key từ lần poll kế tiếp).
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -17,9 +20,18 @@ const MOCK_PORT = 4311;
 const PROXY_PORT = 4310;
 const QMOCK_PORT = 4313;
 const QPROXY_PORT = 4312;
+const HPROXY_PORT = 4314;
+const HMOCK_PORT = 4315;
+const DPROXY_PORT = 4316;
+const DMOCK_PORT = 4317;
+const EPROXY_PORT = 4318;
+const EMOCK_PORT = 4319;
 const KEY = "agnes_test_key";
 const PROXY = `http://127.0.0.1:${PROXY_PORT}/v1`;
 const QPROXY = `http://127.0.0.1:${QPROXY_PORT}/v1`;
+const HPROXY = `http://127.0.0.1:${HPROXY_PORT}/v1`;
+const DPROXY = `http://127.0.0.1:${DPROXY_PORT}/v1`;
+const EPROXY = `http://127.0.0.1:${EPROXY_PORT}/v1`;
 const AUTH = { Authorization: `Bearer ${KEY}` };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -58,6 +70,8 @@ const stop = (p) =>
 const MOCK = path.join(HERE, "mock_agnes.mjs");
 const PROXY_JS = path.join(HERE, "..", "openai_video_proxy.mjs");
 const stateFile = path.join(os.tmpdir(), `agnes-proxy-state-${process.pid}.json`);
+const stateFileE = path.join(os.tmpdir(), `agnes-proxy-state-e-${process.pid}.json`);
+const mockCount = async (port) => (await fetch(`http://127.0.0.1:${port}/_count`)).json();
 
 // Phần 1 không cần hàng đợi: min-interval 0, không ghi file trạng thái.
 start(MOCK, ["--port", String(MOCK_PORT)]);
@@ -156,6 +170,25 @@ try {
   });
   check("POST JSON body 200", res.status === 200);
 
+  // 7) size lạ → đổi về tỉ lệ Agnes hỗ trợ gần nhất (trước đây 1024x1792 thành "4:7" và bị Agnes từ chối)
+  for (const [size, want] of [
+    ["1024x1792", "9:16"],
+    ["1792x1024", "16:9"],
+    ["1024x1024", "1:1"],
+    ["2560x1080", "21:9"],
+    ["800x600", "4:3"],
+    ["600x800", "3:4"],
+    ["720P", "9:16"], // không phải WxH → mặc định dọc
+  ]) {
+    const f = new FormData();
+    f.append("prompt", `aspect ${size}`);
+    f.append("seconds", "4");
+    f.append("size", size);
+    const rr = await fetch(`${PROXY}/videos`, { method: "POST", headers: AUTH, body: f });
+    const lastA = await (await fetch(`http://127.0.0.1:${MOCK_PORT}/_last`)).json();
+    check(`size ${size} → aspect ${want}`, rr.status === 200 && lastA.aspect_ratio === want, `status=${rr.status} aspect=${lastA.aspect_ratio}`);
+  }
+
   // ---------- Phần 2: hàng đợi ----------
   console.log("\n-- hàng đợi --");
   // Mock: 429 ở lần POST đầu. Proxy: cách nhau 1.5s, thử lại sau 0.3s khi gặp 429.
@@ -225,14 +258,111 @@ try {
   // Id nội bộ không còn trong proxy → 404 rõ ràng (không treo)
   res = await fetch(`${QPROXY}/videos/q_deadbeef0000`, { headers: AUTH });
   check("id nội bộ lạ → 404", res.status === 404, `status=${res.status}`);
+
+  // ---------- Phần 3: Agnes treo khi tạo job ----------
+  console.log("\n-- Agnes treo --");
+  start(MOCK, ["--port", String(HMOCK_PORT), "--hang-first", "1"]);
+  start(PROXY_JS, [
+    "--port", String(HPROXY_PORT),
+    "--upstream", `http://127.0.0.1:${HMOCK_PORT}`,
+    "--min-interval", "0",
+    "--upstream-timeout", "600",
+    "--state-file", "none",
+  ]);
+  check("mock (treo) lên", await waitHealth(`http://127.0.0.1:${HMOCK_PORT}/health`));
+  check("proxy (timeout) lên", await waitHealth(`http://127.0.0.1:${HPROXY_PORT}/health`));
+  const tH = Date.now();
+  res = await postJson(HPROXY, "upstream hang A");
+  const hBody = await res.json();
+  check("treo: proxy trả 504 sau timeout thay vì treo mãi", res.status === 504 && Date.now() - tH < 5000, `status=${res.status} ${Date.now() - tH}ms`);
+  check("treo: thông báo nói rõ không tự thử lại", JSON.stringify(hBody).includes("không tự thử lại"), JSON.stringify(hBody).slice(0, 160));
+  res = await postJson(HPROXY, "after hang B");
+  const hJob = await res.json();
+  check("treo: job sau đó vẫn gửi được (proxy không bị kẹt)", res.status === 200 && hJob.id === "vid_abc123", `status=${res.status} id=${hJob.id}`);
+  const hc = await mockCount(HMOCK_PORT);
+  check("treo: không tự gửi lại sau timeout (tránh tạo job trùng)", hc.attempts === 2 && hc.creates === 1, `attempts=${hc.attempts} creates=${hc.creates}`);
+
+  // ---------- Phần 4: hủy job + job mồ côi ----------
+  console.log("\n-- hủy job / job mồ côi --");
+  // Agnes trả 429 hai lần đầu; retry-delay rất dài nên job nằm yên trong hàng đợi suốt test.
+  start(MOCK, ["--port", String(DMOCK_PORT), "--rate-limit-first", "2"]);
+  start(PROXY_JS, [
+    "--port", String(DPROXY_PORT),
+    "--upstream", `http://127.0.0.1:${DMOCK_PORT}`,
+    "--min-interval", "300",
+    "--retry-delay", "60000",
+    "--orphan-timeout", "900",
+    "--state-file", "none",
+  ]);
+  check("mock (429) lên", await waitHealth(`http://127.0.0.1:${DMOCK_PORT}/health`));
+  check("proxy (mồ côi) lên", await waitHealth(`http://127.0.0.1:${DPROXY_PORT}/health`));
+  const dA = await (await postJson(DPROXY, "orphan A")).json(); // thử Agnes → 429 → vào hàng đợi
+  const dB = await (await postJson(DPROXY, "cancel B")).json();
+  const dC = await (await postJson(DPROXY, "keepalive C")).json();
+  check("3 job đều xếp hàng", [dA, dB, dC].every((j) => String(j.id).startsWith("q_") && j.status === "queued"), [dA.id, dB.id, dC.id].join(","));
+
+  res = await fetch(`${DPROXY}/videos/${dB.id}`, { method: "DELETE", headers: AUTH });
+  const delBody = await res.json();
+  check("DELETE job đang xếp hàng → 200 deleted", res.status === 200 && delBody.deleted === true && delBody.id === dB.id, JSON.stringify(delBody));
+  res = await fetch(`${DPROXY}/videos/${dB.id}`, { headers: AUTH });
+  check("job đã hủy → GET 404", res.status === 404, `status=${res.status}`);
+  res = await fetch(`${DPROXY}/videos/${dB.id}`, { method: "DELETE", headers: AUTH });
+  check("DELETE lần 2 → 404", res.status === 404, `status=${res.status}`);
+  res = await fetch(`${DPROXY}/videos/${dC.id}`, { method: "DELETE" });
+  check("DELETE thiếu Authorization → 401", res.status === 401, `status=${res.status}`);
+
+  // C được app hỏi liên tục (giữ sống), A thì không ai hỏi → bị bỏ sau --orphan-timeout.
+  const firstC = await (await fetch(`${DPROXY}/videos/${dC.id}`, { headers: AUTH })).json();
+  check("C: vị trí dồn lên 2 sau khi hủy B", firstC.status === "queued" && firstC.queue_position === 2, `pos=${firstC.queue_position}`);
+  let lastC = firstC;
+  for (let i = 0; i < 10; i++) {
+    await sleep(200);
+    lastC = await (await fetch(`${DPROXY}/videos/${dC.id}`, { headers: AUTH })).json();
+  }
+  check("C: vẫn xếp hàng dù đã qua --orphan-timeout (app còn hỏi)", lastC.status === "queued" && lastC.queue_position === 1, `status=${lastC.status} pos=${lastC.queue_position}`);
+  const aFinal = await (await fetch(`${DPROXY}/videos/${dA.id}`, { headers: AUTH })).json();
+  check("A: bị hủy vì không ai hỏi trạng thái", aFinal.status === "failed" && /hủy/.test(JSON.stringify(aFinal.error)), JSON.stringify(aFinal.error).slice(0, 120));
+  const dc = await mockCount(DMOCK_PORT);
+  check("Agnes không nhận job nào từ A/B (chỉ 2 lần thử: A lúc đầu, C sau khi A bị bỏ)", dc.creates === 0 && dc.attempts === 2, `creates=${dc.creates} attempts=${dc.attempts}`);
+
+  // ---------- Phần 5: job đang chờ sống sót qua khởi động lại ----------
+  console.log("\n-- restart khi còn job chờ --");
+  start(MOCK, ["--port", String(EMOCK_PORT), "--rate-limit-first", "1"]);
+  const eArgs = (retryDelay) => [
+    "--port", String(EPROXY_PORT),
+    "--upstream", `http://127.0.0.1:${EMOCK_PORT}`,
+    "--min-interval", "300",
+    "--retry-delay", String(retryDelay),
+    "--state-file", stateFileE,
+  ];
+  let eproxy = start(PROXY_JS, eArgs(60000));
+  check("mock (restart) lên", await waitHealth(`http://127.0.0.1:${EMOCK_PORT}/health`));
+  check("proxy (restart) lên", await waitHealth(`http://127.0.0.1:${EPROXY_PORT}/health`));
+  const eJob = await (await postJson(EPROXY, "survive restart E")).json();
+  check("E: job vào hàng đợi (Agnes 429)", String(eJob.id).startsWith("q_") && eJob.status === "queued", `id=${eJob.id}`);
+  const stateE = fs.existsSync(stateFileE) ? fs.readFileSync(stateFileE, "utf8") : "";
+  check("E: file trạng thái lưu job chờ (id + nội dung)", stateE.includes(eJob.id) && stateE.includes("survive restart E"));
+  check("E: file trạng thái KHÔNG chứa API key", stateE.length > 0 && !stateE.includes(KEY));
+  await stop(eproxy);
+  eproxy = start(PROXY_JS, eArgs(300));
+  check("E: proxy lên lại", await waitHealth(`http://127.0.0.1:${EPROXY_PORT}/health`));
+  await sleep(900);
+  let ec = await mockCount(EMOCK_PORT);
+  check("E: sau restart chưa gửi gì lên Agnes khi chưa có key", ec.creates === 0 && ec.attempts === 1, `creates=${ec.creates} attempts=${ec.attempts}`);
+  const eDone = await pollUntil(EPROXY, eJob.id);
+  check("E: app hỏi trạng thái → job tiếp tục và completed", eDone.j.status === "completed" && eDone.j.id === eJob.id, `seen=${[...new Set(eDone.seen)].join(">")}`);
+  ec = await mockCount(EMOCK_PORT);
+  check("E: Agnes nhận đúng 1 job", ec.creates === 1, `creates=${ec.creates}`);
 } catch (e) {
   console.error("TEST ERROR:", e);
   failed += 1;
 } finally {
   for (const p of procs) p.kill();
-  try {
-    fs.rmSync(stateFile, { force: true });
-  } catch {}
+  for (const f of [stateFile, stateFileE]) {
+    try {
+      fs.rmSync(f, { force: true });
+    } catch {}
+  }
 }
 
 console.log(failed ? `\n${failed} kiểm tra THẤT BẠI` : "\nTẤT CẢ PASS");
