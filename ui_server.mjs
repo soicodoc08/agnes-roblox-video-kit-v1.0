@@ -91,7 +91,7 @@ function status() {
   const clips = fs.existsSync(CLIPS) ? fs.readdirSync(CLIPS).filter((f) => /^scene_\d+\.mp4$/.test(f)) : [];
   let pending = [];
   try { pending = Object.keys(JSON.parse(fs.readFileSync(path.join(OUT, "jobs.json"), "utf8")).jobs || {}); } catch {}
-  return { running: !!child, clips: clips.map((f) => Number(f.match(/\d+/)[0])), pending: pending.map(Number), final: fs.existsSync(FINAL) };
+  return { running: !!child, clips: clips.map((f) => Number(f.match(/\d+/)[0])), pending: pending.map(Number), final: fs.existsSync(FINAL), ffmpeg: ffmpegChecked };
 }
 
 const server = http.createServer(async (req, res) => {
