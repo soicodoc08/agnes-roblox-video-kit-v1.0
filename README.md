@@ -26,6 +26,16 @@ cd "$env:USERPROFILE\OneDrive\Documents\Default Project\roblox-horror-2am\agnes"
 & $node .\agnes.mjs concat --burn-captions
 ```
 
+## Cài ffmpeg/ffprobe (bắt buộc để ghép video)
+
+Script cần `ffmpeg` và `ffprobe` để scale, ghép clip và đốt phụ đề. Cách cài trên Windows:
+
+- **winget:** `winget install ffmpeg`
+- **choco:** `choco install ffmpeg`
+- **Tải trực tiếp:** https://ffmpeg.org/download.html → giải nén và thêm thư mục `bin` vào PATH (hoặc đặt `ffmpeg.exe`/`ffprobe.exe` cùng thư mục với script/file .exe).
+
+Kiểm tra đã cài đúng chưa: `ffmpeg -version` và `ffprobe -version` phải chạy được trong terminal.
+
 Hoặc một lệnh: `& $node .\agnes.mjs all --key agnes_xxx --burn-captions`
 
 Key cũng có thể đặt qua biến môi trường:
