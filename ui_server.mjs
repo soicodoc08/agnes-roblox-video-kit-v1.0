@@ -19,6 +19,7 @@ const FINAL = path.join(OUT, "roblox_horror_60s.mp4");
 const SCENES = path.join(HERE, "scenes.json");
 
 let child = null;
+let ffmpegChecked = false;
 let logs = [];
 let base = 0; // số dòng log đã bị cắt bớt
 const push = (s) => {
