@@ -222,7 +222,11 @@ function paint(){
  const ck=st.clips.slice().sort().join(",");
  if(ck!==clipKey){clipKey=ck;$$(".sc").forEach((el,i)=>{const box=el.querySelector(".vid");box.innerHTML=has(i)?`<video controls preload="metadata" src="/files/clip/scene_${String(i+1).padStart(2,"0")}.mp4?t=${Date.now()}"></video>`:""})}
  $("#final").hidden=!st.final;const fv=$("#fv");if(st.final&&fv.dataset.t!=finalTs){fv.dataset.t=finalTs;fv.src="/files/final?t="+finalTs}
- for(const id of["go","concat","save","add","gen"])$("#"+id).disabled=st.running;$("#stop").disabled=!st.running}
+ const ffOk = st.ffmpeg !== false; // mac da duoc kiem tra tu server
+$("#ffmpeg-warn").style.display = st.running ? "none" : ffOk ? "none" : "block";
+for(const id of["go","concat"])$("#"+id).disabled = st.running || !ffOk;
+for(const id of["save","add","gen"])$("#"+id).disabled = st.running;
+$("#stop").disabled = !st.running;}
 
 let logPos=0;
 async function pollLog(){try{const j=await api("/api/log?from="+logPos);if(j.lines.length){const pre=$("#log"),end=pre.scrollTop+pre.clientHeight>=pre.scrollHeight-8;j.lines.forEach(parse);pre.textContent+=j.lines.join("\n")+"\n";if(end)pre.scrollTop=pre.scrollHeight}logPos=j.next}catch{}}
