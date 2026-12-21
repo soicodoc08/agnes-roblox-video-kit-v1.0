@@ -219,7 +219,7 @@ function paint(){
  $("#strip").hidden=!(st.running||prog.code>0);document.title=(st.running?`(${pc}%) `:"")+"Block Story · AI Video Studio";
  $("#dots").replaceChildren(...data.scenes.map((_,i)=>{const d=document.createElement("div");const on=mk&&prog.scene===i+1;
   d.className="d "+(has(i)?"dn":on?"on":"");d.textContent=`Cảnh ${i+1} · `+(has(i)?"xong ✓":on?prog.pct+"%":st.pending.includes(i+1)?"chờ render":"chưa có");return d}));
- $$(".sc").forEach((el,i)=>{const b=el.querySelector(".bd");b.textContent=has(i)?"đã có clip":st.pending.includes(i+1)?"đang render":"chưa có clip";b.className="badge bd "+(has(i)?"ok":st.pending.includes(i+1)?"w":"")});
+ $$(".sc").forEach((el,i)=>{const b=el.querySelector(".bd");const info=(st.clipsDetail||[]).find(c=>c.id===i+1);const extra=info?" · "+info.dur.toFixed(1)+"s · "+(info.size/1048576).toFixed(1)+"MB":"";b.textContent=has(i)?"đã có clip"+extra:st.pending.includes(i+1)?"đang render":"chưa có clip";b.className="badge bd "+(has(i)?"ok":st.pending.includes(i+1)?"w":"")});
  const ck=st.clips.slice().sort().join(",");
  if(ck!==clipKey){clipKey=ck;$$(".sc").forEach((el,i)=>{const box=el.querySelector(".vid");box.innerHTML=has(i)?`<video controls preload="metadata" src="/files/clip/scene_${String(i+1).padStart(2,"0")}.mp4?t=${Date.now()}"></video>`:""})}
  $("#final").hidden=!st.final;const fv=$("#fv");if(st.final&&fv.dataset.t!=finalTs){fv.dataset.t=finalTs;fv.src="/files/final?t="+finalTs}
