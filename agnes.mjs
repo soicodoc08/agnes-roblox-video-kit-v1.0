@@ -6,12 +6,22 @@
  *   node agnes.mjs make   --dry-run              # chỉ in prompt, không gọi API
  *   node agnes.mjs concat --burn-captions        # ghép clip + chèn phụ đề tiếng Việt
  *   node agnes.mjs all    --key agnes_xxx        # make + concat (mặc định)
+ *   node agnes.mjs check  [--only 1,3]           # kiểm tra clip: đọc được không, khung đen, đứng hình
+ *   node agnes.mjs takes  [--only 3]             # liệt kê các bản cũ của clip (được giữ khi làm lại bằng --force)
+ *   node agnes.mjs restore --only 3 [--take 2]   # quay lại bản cũ (bản hiện tại được cất thành một bản cũ)
  *
  * Key cũng có thể đặt qua biến môi trường AGNES_API_KEY.
  * Cần Node 18+ (dùng fetch) và ffmpeg/ffprobe trong PATH (hoặc FFMPEG_PATH / FFPROBE_PATH).
  *
  * Resume: mỗi job đã tạo được ghi vào <out-dir>/jobs.json (không chứa API key). Nếu script bị tắt
  * hoặc timeout giữa chừng, chạy lại `make` sẽ poll tiếp job cũ thay vì tạo job mới (không tốn thêm quota).
+ *
+ * Phiên bản clip: làm lại một clip đã có (--force) không còn ghi đè mất bản cũ; bản cũ được cất vào
+ * <clips-dir>/takes/scene_NN.tK.mp4 (giữ tối đa --keep-takes 5 bản mỗi cảnh, 0 = không giữ).
+ * Mỗi clip tải về được kiểm tra trước khi thay bản cũ: file hỏng thì bị loại, khung đen / đứng hình thì chỉ cảnh báo.
+ *
+ * Mạng: mọi request có timeout (--request-timeout ms, mặc định 30000). Agnes không phản hồi khi TẠO job thì
+ * không tự thử lại (job có thể đã được tạo → tránh tạo trùng, tốn quota).
  */
 import fs from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -45,6 +55,8 @@ function opt(name, fallback) {
 const BASE = String(opt("base-url", process.env.AGNES_BASE_URL || "https://apihub.agnes-ai.com")).replace(/\/+$/, "");
 const POLL_MS = Math.max(50, Number(opt("poll-ms", 5000)) || 5000);
 const POLL_TIMEOUT_MS = 20 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = Math.max(100, Number(opt("request-timeout", 30000)) || 30000);
+const DOWNLOAD_TIMEOUT_MS = Math.max(REQUEST_TIMEOUT_MS, 120000);
 
 const log = (msg) => console.log(`[${new Date().toLocaleTimeString("vi-VN", { hour12: false })}] ${msg}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -68,14 +80,18 @@ function run(bin, args, opts = {}) {
 async function probe(file) {
   const { out } = await run(FFPROBE, [
     "-v", "error",
-    "-show_entries", "format=duration:stream=codec_type",
+    "-show_entries", "format=duration:stream=codec_type,width,height",
     "-of", "json",
     file
   ]);
   const j = JSON.parse(out);
+  const vs = (j.streams || []).find((s) => s.codec_type === "video");
   return {
     dur: Number(j.format?.duration) || 0,
-    hasAudio: (j.streams || []).some((s) => s.codec_type === "audio")
+    hasAudio: (j.streams || []).some((s) => s.codec_type === "audio"),
+    hasVideo: !!vs,
+    width: vs?.width || 0,
+    height: vs?.height || 0
   };
 }
 
@@ -94,6 +110,22 @@ function apiKey() {
   return key;
 }
 
+// fetch có timeout (gồm cả lúc đọc body). Hết giờ → Error có noResponse = true.
+async function request(url, init = {}, { ms = REQUEST_TIMEOUT_MS, as = "text" } = {}) {
+  try {
+    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
+    const body = as === "buffer" ? Buffer.from(await res.arrayBuffer()) : await res.text();
+    return { res, body };
+  } catch (e) {
+    if (e?.name === "TimeoutError" || e?.name === "AbortError") {
+      const err = new Error(`không có phản hồi từ ${new URL(url).host} sau ${ms / 1000}s`);
+      err.noResponse = true;
+      throw err;
+    }
+    throw e;
+  }
+}
+
 async function createJob(key, scene, cfg) {
   const body = {
     model: cfg.model || "agnes-video-2.5-flash",
@@ -103,12 +135,11 @@ async function createJob(key, scene, cfg) {
     size: cfg.size || "720P",
     aspect_ratio: cfg.aspectRatio || "9:16"
   };
-  const res = await fetch(`${BASE}/v1/videos`, {
+  const { res, body: text } = await request(`${BASE}/v1/videos`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify(body)
   });
-  const text = await res.text();
   if (!res.ok) throw new Error(`POST /v1/videos ${res.status}: ${text.slice(0, 400)}`);
   return JSON.parse(text);
 }
@@ -118,9 +149,22 @@ async function pollJob(key, videoId, cfg, timeoutMs) {
   const url = `${BASE}/agnesapi?video_id=${encodeURIComponent(videoId)}&model_name=${encodeURIComponent(model)}`;
   const started = Date.now();
   let lastPct = -1;
+  let netFails = 0;
   while (Date.now() - started < timeoutMs) {
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${key}` } });
-    const text = await res.text();
+    let res;
+    let text;
+    try {
+      ({ res, body: text } = await request(url, { headers: { Authorization: `Bearer ${key}` } }));
+    } catch (e) {
+      // Lỗi mạng / Agnes không phản hồi: chịu được vài lần liên tiếp rồi mới bỏ (job vẫn được giữ trong jobs.json).
+      if (++netFails > 5) {
+        throw new Error(`mất kết nối khi poll job ${videoId} (${e.message}) — chạy lại make để poll tiếp job này`);
+      }
+      log(`  poll lỗi (${e.message}) — thử lại (${netFails}/5)`);
+      await sleep(POLL_MS * 2);
+      continue;
+    }
+    netFails = 0;
     if (!res.ok) {
       if (res.status === 429) {
         await sleep(10000);
@@ -153,9 +197,8 @@ async function pollJob(key, videoId, cfg, timeoutMs) {
 }
 
 async function download(url, file) {
-  const res = await fetch(url);
+  const { res, body: buf } = await request(url, {}, { ms: DOWNLOAD_TIMEOUT_MS, as: "buffer" });
   if (!res.ok) throw new Error(`download ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length < 10000) throw new Error(`file tải về quá nhỏ (${buf.length} bytes)`);
   await fs.writeFile(file, buf);
   return buf.length;
@@ -195,7 +238,7 @@ async function saveJobs(file, jobs) {
 }
 
 // ---------- make ----------
-async function make({ key, scenes, clipsDir, jobsFile, only, force, dryRun, cfg }) {
+async function make({ key, scenes, clipsDir, jobsFile, only, force, dryRun, cfg, keepTakes = 5 }) {
   await fs.mkdir(clipsDir, { recursive: true });
   const jobs = dryRun ? {} : await loadJobs(jobsFile);
   // Giữ đúng khoảng cách 1 video/phút kể cả khi job trước được tạo ở lần chạy trước.
@@ -272,6 +315,10 @@ async function make({ key, scenes, clipsDir, jobsFile, only, force, dryRun, cfg 
           job = await createJob(key, s, cfg);
           break;
         } catch (e) {
+          if (e.noResponse) {
+            // Agnes có thể đã nhận và tạo job nhưng ta không biết video_id → thử lại sẽ tạo job trùng, tốn quota.
+            throw new Error(`scene ${s.id}: tạo job — ${e.message}; không tự thử lại để tránh tạo job trùng (chạy lại lệnh make nếu muốn thử lại)`);
+          }
           if (attempt >= 3) throw e;
           log(`scene ${s.id}: tạo job lỗi (${e.message}) — thử lại sau 65s`);
           await sleep(65000);
@@ -288,11 +335,189 @@ async function make({ key, scenes, clipsDir, jobsFile, only, force, dryRun, cfg 
       url = await waitFor(videoId);
     }
 
-    const bytes = await download(url, file);
+    // Tải về file tạm, kiểm tra, rồi mới thay bản cũ — tải lỗi hoặc file hỏng thì bản cũ còn nguyên.
+    const part = `${file}.part`;
+    const bytes = await download(url, part);
+    let report = null;
+    try {
+      report = await inspectClip(part, Number(s.seconds));
+    } catch (e) {
+      if (e.code === "ENOENT") {
+        log("không tìm thấy ffprobe/ffmpeg — bỏ qua bước kiểm tra clip");
+      } else {
+        await fs.rm(part, { force: true });
+        throw new Error(
+          `scene ${s.id}: clip tải về bị hỏng (${String(e.message).split("\n")[0]}). Job vẫn được giữ — chạy lại lệnh make để tải lại; nếu vẫn hỏng thì dùng --force để tạo job mới.`
+        );
+      }
+    }
+    const archived = await installClip({ clipsDir, id: s.id, file, part, keep: keepTakes });
     delete jobs[s.id];
     await saveJobs(jobsFile, jobs);
     log(`scene ${s.id}: xong → ${path.basename(file)} (${(bytes / 1048576).toFixed(1)} MB)`);
+    if (archived) log(`  bản cũ được giữ ở takes/${path.basename(archived)} — quay lại bằng: node agnes.mjs restore --only ${s.id}`);
+    for (const w of report?.warnings || []) log(`  ⚠ scene ${s.id}: ${w}`);
   }
+}
+
+// ---------- clip: kiểm tra + giữ phiên bản ----------
+const pad2 = (id) => String(id).padStart(2, "0");
+const clipPath = (clipsDir, id) => path.join(clipsDir, `scene_${pad2(id)}.mp4`);
+const takesDir = (clipsDir) => path.join(clipsDir, "takes");
+
+const BLACK_WARN = 0.35; // ≥ 35% thời lượng là khung đen → cảnh báo
+const FREEZE_WARN = 0.5; // ≥ 50% thời lượng đứng hình → cảnh báo
+
+// Phát hiện khung đen / đứng hình bằng ffmpeg. Chỉ là heuristic để cảnh báo, không chặn: cảnh kinh dị tối là bình thường,
+// nên "đen" ở đây là gần như toàn bộ khung hình đen (pic_th 0.98, pix_th 0.06) kéo dài ≥ 0.4s.
+async function analyzeClip(file, dur) {
+  const { err } = await run(FFMPEG, [
+    "-hide_banner", "-nostats", "-i", file, "-an",
+    "-vf", "scale=-2:180,blackdetect=d=0.4:pic_th=0.98:pix_th=0.06,freezedetect=n=-50dB:d=1.5",
+    "-f", "null", "-"
+  ]);
+  let black = 0;
+  for (const m of err.matchAll(/black_duration:\s*([\d.]+)/g)) black += Number(m[1]);
+  let freeze = 0;
+  let open = null; // freeze đang mở (chưa thấy freeze_duration) → kéo dài tới hết clip
+  for (const line of err.split(/\r?\n/)) {
+    let m = /freeze_start:\s*([\d.]+)/.exec(line);
+    if (m) {
+      open = Number(m[1]);
+      continue;
+    }
+    m = /freeze_duration:\s*([\d.]+)/.exec(line);
+    if (m) {
+      freeze += Number(m[1]);
+      open = null;
+    }
+  }
+  if (open !== null && dur > open) freeze += dur - open;
+  return { black: Math.min(black, dur), freeze: Math.min(freeze, dur) };
+}
+
+// Ném lỗi nếu file không đọc được / không có video (= file hỏng). Khung đen, đứng hình, lệch thời lượng chỉ thành cảnh báo.
+// Lỗi có code ENOENT nghĩa là không có ffprobe/ffmpeg.
+async function inspectClip(file, expectedSec) {
+  const info = await probe(file);
+  if (!info.hasVideo || !info.dur) throw new Error("không có luồng video hoặc thời lượng bằng 0");
+  const warnings = [];
+  let black = 0;
+  let freeze = 0;
+  try {
+    ({ black, freeze } = await analyzeClip(file, info.dur));
+    if (black >= info.dur * BLACK_WARN) warnings.push(`${Math.round((black / info.dur) * 100)}% thời lượng là khung đen`);
+    if (freeze >= info.dur * FREEZE_WARN) warnings.push(`${Math.round((freeze / info.dur) * 100)}% thời lượng đứng hình`);
+  } catch (e) {
+    if (e.code === "ENOENT") throw e;
+    warnings.push("không phân tích được khung đen / đứng hình");
+  }
+  if (expectedSec && Math.abs(info.dur - expectedSec) > Math.max(1.5, expectedSec * 0.2)) {
+    warnings.push(`thời lượng ${info.dur.toFixed(1)}s, kịch bản yêu cầu ${expectedSec}s`);
+  }
+  return { ...info, black, freeze, warnings };
+}
+
+async function listTakes(clipsDir, id) {
+  const re = new RegExp(`^scene_${pad2(id)}\\.t(\\d+)\\.mp4$`);
+  let names = [];
+  try {
+    names = await fs.readdir(takesDir(clipsDir));
+  } catch {
+    return [];
+  }
+  return names
+    .map((name) => {
+      const m = re.exec(name);
+      return m ? { n: Number(m[1]), file: path.join(takesDir(clipsDir), name) } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.n - b.n);
+}
+
+// Cất `file` thành bản cũ tiếp theo (hoặc số `n` chỉ định). Trả về đường dẫn bản cũ.
+async function archiveClip(clipsDir, id, file, n) {
+  const takes = await listTakes(clipsDir, id);
+  const num = n ?? (takes.length ? takes[takes.length - 1].n + 1 : 1);
+  await fs.mkdir(takesDir(clipsDir), { recursive: true });
+  const dest = path.join(takesDir(clipsDir), `scene_${pad2(id)}.t${num}.mp4`);
+  await fs.rename(file, dest);
+  return dest;
+}
+
+async function pruneTakes(clipsDir, id, keep) {
+  const takes = await listTakes(clipsDir, id);
+  for (const t of takes.slice(0, Math.max(0, takes.length - keep))) {
+    await fs.rm(t.file, { force: true });
+    log(`  xóa bản cũ quá hạn: takes/${path.basename(t.file)} (giữ tối đa ${keep} bản)`);
+  }
+}
+
+// Đặt clip mới (file tạm `part`) vào chỗ `file`; clip cũ (nếu có) được cất vào takes/ khi keep > 0.
+async function installClip({ clipsDir, id, file, part, keep }) {
+  let archived = null;
+  if (keep > 0 && existsSync(file)) archived = await archiveClip(clipsDir, id, file);
+  await fs.rename(part, file);
+  if (archived) await pruneTakes(clipsDir, id, keep);
+  return archived;
+}
+
+async function checkClips({ scenes, clipsDir, only }) {
+  let bad = 0;
+  let warned = 0;
+  for (const s of scenes) {
+    if (only.length && !only.includes(s.id)) continue;
+    const f = clipPath(clipsDir, s.id);
+    if (!existsSync(f)) {
+      bad += 1;
+      log(`scene ${s.id}: ✗ thiếu clip`);
+      continue;
+    }
+    try {
+      const r = await inspectClip(f, Number(s.seconds));
+      const head = `scene ${s.id}: ${r.dur.toFixed(1)}s · ${r.width}x${r.height} · đen ${r.black.toFixed(1)}s · đứng hình ${r.freeze.toFixed(1)}s`;
+      if (r.warnings.length) {
+        warned += 1;
+        log(`${head} · ⚠ ${r.warnings.join("; ")}`);
+      } else {
+        log(`${head} · OK`);
+      }
+    } catch (e) {
+      bad += 1;
+      log(`scene ${s.id}: ✗ ${e.code === "ENOENT" ? "không tìm thấy ffprobe/ffmpeg" : String(e.message).split("\n")[0]}`);
+    }
+  }
+  log(`kiểm tra xong: ${bad} lỗi, ${warned} cảnh báo`);
+  if (bad) process.exitCode = 1;
+}
+
+async function showTakes({ scenes, clipsDir, only }) {
+  let any = false;
+  for (const s of scenes) {
+    if (only.length && !only.includes(s.id)) continue;
+    const takes = await listTakes(clipsDir, s.id);
+    if (!takes.length) continue;
+    any = true;
+    log(`scene ${s.id}: ${takes.length} bản cũ → ${takes.map((t) => `t${t.n}`).join(", ")} (thư mục ${takesDir(clipsDir)})`);
+  }
+  if (!any) log("chưa có bản cũ nào (bản cũ chỉ được giữ khi làm lại clip bằng --force)");
+}
+
+// Đổi chỗ: bản được chọn thành bản hiện tại, bản hiện tại được cất thành bản cũ mới (không mất bản nào).
+async function restoreClip({ clipsDir, id, take, keep }) {
+  const takes = await listTakes(clipsDir, id);
+  if (!takes.length) throw new Error(`scene ${id}: chưa có bản cũ nào`);
+  const chosen = take ? takes.find((t) => t.n === take) : takes[takes.length - 1];
+  if (!chosen) throw new Error(`scene ${id}: không có bản cũ t${take}. Hiện có: ${takes.map((t) => `t${t.n}`).join(", ")}`);
+  const file = clipPath(clipsDir, id);
+  const tmp = `${file}.swap`;
+  const nextN = takes[takes.length - 1].n + 1;
+  await fs.rename(chosen.file, tmp);
+  let archived = null;
+  if (existsSync(file)) archived = await archiveClip(clipsDir, id, file, nextN);
+  await fs.rename(tmp, file);
+  log(`scene ${id}: đã quay lại bản t${chosen.n}` + (archived ? `; bản trước đó được cất thành takes/${path.basename(archived)}` : ""));
+  if (keep > 0) await pruneTakes(clipsDir, id, keep);
 }
 
 // ---------- captions (ASS) ----------
@@ -437,19 +662,32 @@ const dryRun = flag("dry-run");
 const force = flag("force");
 const burnCaptions = flag("burn-captions");
 const font = opt("font", "Segoe UI");
-const captionMargin = Math.max(0, Math.round(Number(opt("caption-margin", 240)))) || 0;
+const cm = Number(opt("caption-margin", 240));
+const captionMargin = Number.isFinite(cm) && cm >= 0 ? Math.round(cm) : 240; // giá trị sai → mặc định 240
+const kt = Number(opt("keep-takes", 5));
+const keepTakes = Number.isFinite(kt) && kt >= 0 ? Math.round(kt) : 5;
+const takeN = Math.round(Number(opt("take", 0))) || 0;
 const jobsFile = path.join(outDir, "jobs.json");
 
 const totalSec = scenes.reduce((a, s) => a + Number(s.seconds || 0), 0);
 log(`kịch bản: ${scenes.length} scene · ${totalSec}s · model ${cfg.model || "agnes-video-2.5-flash"} · ${cfg.size || "720P"} ${cfg.aspectRatio || "9:16"}`);
 
 if (cmd === "make" || cmd === "all") {
-  await make({ key: dryRun ? "" : apiKey(), scenes, clipsDir, jobsFile, only, force, dryRun, cfg });
+  await make({ key: dryRun ? "" : apiKey(), scenes, clipsDir, jobsFile, only, force, dryRun, cfg, keepTakes });
 }
 if (cmd === "concat" || cmd === "all") {
   await concat({ scenes, clipsDir, outFile, outDir, burnCaptions, font, captionMargin });
 }
-if (!["make", "concat", "all"].includes(cmd)) {
-  console.error(`Lệnh không hợp lệ: ${cmd}\nDùng: make | concat | all`);
+if (cmd === "check") await checkClips({ scenes, clipsDir, only });
+if (cmd === "takes") await showTakes({ scenes, clipsDir, only });
+if (cmd === "restore") {
+  if (only.length !== 1) {
+    console.error("restore cần đúng 1 cảnh: node agnes.mjs restore --only 3 [--take 2]");
+    process.exit(1);
+  }
+  await restoreClip({ clipsDir, id: only[0], take: takeN, keep: keepTakes });
+}
+if (!["make", "concat", "all", "check", "takes", "restore"].includes(cmd)) {
+  console.error(`Lệnh không hợp lệ: ${cmd}\nDùng: make | concat | all | check | takes | restore`);
   process.exit(1);
 }
