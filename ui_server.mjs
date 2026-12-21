@@ -154,6 +154,22 @@ const server = http.createServer(async (req, res) => {
       if (child) { child.kill(); push("──── đã yêu cầu dừng ────"); }
       return json(res, 200, { ok: true });
     }
+    if (p === "/api/reset" && req.method === "POST") {
+      if (child) return json(res, 409, { error: "Đang có tác vụ chạy, hãy dừng trước khi reset." });
+      // Xóa clips
+      if (fs.existsSync(CLIPS)) {
+        for (const f of fs.readdirSync(CLIPS)) {
+          if (/^scene_\d+\.mp4$/.test(f)) fs.rmSync(path.join(CLIPS, f), { force: true });
+        }
+      }
+      // Xóa jobs.json
+      try { fs.rmSync(path.join(OUT, "jobs.json"), { force: true }); } catch {}
+      // Xóa video cuối
+      try { fs.rmSync(FINAL, { force: true }); } catch {}
+      logs = []; base = 0; ffmpegChecked = false;
+      push("──── đã reset toàn bộ tiến trình ────");
+      return json(res, 200, { ok: true });
+    }
     if (p === "/api/script" && req.method === "POST") {
       const d = JSON.parse(await readBody(req));
       const pv = d.provider || {};
