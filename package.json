@@ -1,0 +1,14 @@
+{
+  "name": "agnes-roblox-video-kit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Agnes Video 2.5 Flash toolkit + OpenAI-compatible local proxy for Block Story Studio",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "ui": "node ui_server.mjs",
+    "proxy": "node openai_video_proxy.mjs",
+    "test": "node test/test_proxy.mjs && node test/test_make.mjs"
+  }
+}
