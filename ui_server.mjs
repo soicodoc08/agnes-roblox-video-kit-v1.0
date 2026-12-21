@@ -18,6 +18,31 @@ const CLIPS = path.join(OUT, "clips");
 const FINAL = path.join(OUT, "roblox_horror_60s.mp4");
 const SCENES = path.join(HERE, "scenes.json");
 
+// ffmpeg/ffprobe: ưu tiên biến môi trường, rồi PATH.
+const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
+const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
+
+function runBin(bin, args) {
+  return new Promise((ok, no) => {
+    const p = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "", err = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (err += d));
+    p.on("close", (code) => code === 0 ? ok({ out, err }) : no(new Error(err || `exit ${code}`)));
+    p.on("error", no);
+  });
+}
+
+async function checkFFmpeg() {
+  try {
+    await runBin(FFMPEG, ["-version"]);
+    await runBin(FFPROBE, ["-version"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let child = null;
 let ffmpegChecked = false;
 let logs = [];
