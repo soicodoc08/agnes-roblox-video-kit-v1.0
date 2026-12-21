@@ -165,6 +165,7 @@ function card(s,i){const el=document.createElement("div");el.className="sc";
  el.querySelector(".sn").oninput=total;
  el.querySelector(".dl").onclick=()=>{if(!confirm(`Xóa cảnh ${i+1}? Số thứ tự các cảnh sau sẽ đổi.`))return;collect();data.scenes.splice(i,1);render()};
  el.querySelector(".rg").onclick=()=>run("make",{only:[i+1],force:true});
+ el.querySelector(".dc").onclick=async()=>{if(!confirm("Xóa clip của cảnh "+(i+1)+"?"))return;try{await fetch("/api/clip/"+(i+1),{method:"DELETE",headers:{"X-UI":"1"}});st=await api("/api/status");paint();}catch(e){msg(e.message,1)}};
  return el}
 function collect(){data.scenes=$$(".sc").map((el,i)=>{const l=el.querySelector(".cp").value.split("\n").map(x=>x.trim()).filter(Boolean);return{id:i+1,seconds:Math.round(Number(el.querySelector(".sn").value)||8),caption:l.length>1?l:l[0]||"",prompt:el.querySelector(".pr").value.trim()}});return data}
 function total(){const t=$$(".sn").reduce((a,e)=>a+(Number(e.value)||0),0);const e=$("#total");e.textContent=t;e.style.color=t===60?"var(--g)":"var(--r)"}
