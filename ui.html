@@ -1,243 +1,234 @@
-<!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Block Story · AI Video Studio</title>
-<style>
-:root{--bg:#0a0a0f;--p:#13131b;--p2:#1a1a24;--bd:#262634;--tx:#f4f4f8;--mu:#8d8da1;--y:#ffc933;--g:#4ade80;--r:#f87171}
-*{box-sizing:border-box}
-body{margin:0;background:radial-gradient(900px 500px at 80% 0,#2a1a14,transparent 60%),var(--bg);color:var(--tx);font:15px/1.55 system-ui,"Segoe UI",sans-serif}
-header{flex-wrap:wrap;position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:10px 24px;background:#0a0a0fe0;backdrop-filter:blur(10px);border-bottom:1px solid var(--bd)}
-.logo{width:34px;height:34px;border-radius:9px;background:var(--y);display:grid;place-items:center;color:#111;font-weight:900;box-shadow:0 0 20px #ffc93355}
-header b{display:block;font-size:15px;letter-spacing:.04em;line-height:1.1}header small{font-size:10px;letter-spacing:.18em;color:var(--mu)}
-.sp{flex:1}
-#strip{flex-basis:100%;display:flex;gap:14px;align-items:center;padding:2px 0 0}#strip .bar{flex:1;height:6px}#slabel{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%}
-.chip{border:1px solid var(--bd);background:var(--p);color:var(--tx);border-radius:99px;padding:6px 14px;font-size:13px;cursor:pointer}
-.chip.ok{color:var(--g);border-color:#1f5a3a;background:#0f2a1c}.chip.no{color:var(--y);border-color:#6b5316;background:#2a2108}
-main{max-width:1100px;margin:0 auto;padding:0 20px 80px}
-.hero{display:grid;grid-template-columns:1.2fr 1fr;gap:30px;align-items:center;padding:56px 0 24px}
-.eb{color:var(--y);font-size:12px;letter-spacing:.2em;font-weight:700}
-.eb:before{content:"";display:inline-block;width:22px;height:2px;background:var(--y);vertical-align:middle;margin-right:10px}
-h1{font-size:clamp(34px,5vw,56px);line-height:1.05;margin:10px 0 16px;letter-spacing:-.02em}h1 em{color:var(--y);font-style:normal}
-.lead{color:var(--mu);max-width:560px;margin:0}
-.pills{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
-.pills span{border:1px solid var(--bd);background:var(--p);border-radius:10px;padding:7px 12px;font-size:13px}
-.pills i{color:var(--y);font-style:normal;font-weight:800;margin-right:6px}
-.ph{position:relative;height:430px}
-.phone{width:215px;height:430px;margin:0 auto;border:2px solid #3a3a4a;border-radius:34px;padding:8px;background:#0d0d13;box-shadow:0 0 60px #ff8a3d22}
-.scr{height:100%;border-radius:26px;overflow:hidden;position:relative;background:radial-gradient(circle at 50% 60%,#ff9a3c,#a2432f 40%,#3b1d4d 80%)}
-.door{position:absolute;left:50%;bottom:24%;width:90px;height:140px;transform:translateX(-50%);background:linear-gradient(#5a3a4a,#2e1d2c);border-radius:6px 6px 0 0}
-.door:after{content:"";position:absolute;right:10px;top:70px;width:7px;height:7px;border-radius:50%;background:var(--y)}
-#pcap{position:absolute;left:12px;right:12px;bottom:16px;background:#000c;border-radius:8px;padding:8px;text-align:center;font-weight:800;font-size:12px;text-transform:uppercase}
-.fl{position:absolute;background:var(--p2);border:1px solid var(--bd);border-radius:12px;padding:7px 12px;font-size:12px;box-shadow:0 8px 24px #0008}
-.fl small{color:var(--mu);margin-left:4px}
-.pn{background:var(--p);border:1px solid var(--bd);border-radius:18px;padding:22px;margin-top:18px}
-.pn h2{margin:0 0 4px;font-size:20px}.hint{color:var(--mu);font-size:13px;margin:0 0 14px}
-input,textarea,select{background:#0d0d13;border:1px solid var(--bd);color:var(--tx);border-radius:10px;padding:9px 12px;font:inherit;width:100%}
-textarea{resize:vertical}input:focus,textarea:focus,select:focus{outline:1px solid var(--y)}
-.lbl{font-size:12px;color:var(--mu);margin:10px 0 4px;display:block}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-button{font:inherit;border:0;border-radius:10px;padding:9px 16px;cursor:pointer;background:var(--y);color:#15120a;font-weight:700}
-button.sec{background:transparent;color:var(--tx);border:1px solid var(--bd);font-weight:500}
-button.bad{background:var(--r);color:#fff}button:disabled{opacity:.4;cursor:not-allowed}
-label.k{display:flex;gap:6px;align-items:center;color:var(--mu);font-size:13px}label.k input{width:auto}
-.sc{border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px;background:var(--p2)}
-.sc header{all:unset;display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
-.sc header b{margin-right:auto;display:inline}
-.sc .sn{width:64px}.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-video{width:100%;max-height:240px;background:#000;border-radius:10px;margin-top:8px}
-.badge{font-size:11px;padding:2px 9px;border-radius:99px;border:1px solid var(--bd);color:var(--mu)}
-.badge.ok{color:var(--g);border-color:#1f5a3a}.badge.w{color:var(--y);border-color:#6b5316}
-.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 14px}
-.st{border:1px solid var(--bd);border-radius:12px;padding:10px 12px;color:var(--mu);font-size:14px}
-.st.on{border-color:var(--y);color:var(--tx);background:#2a21081a}.st.dn{border-color:#1f5a3a;color:var(--g)}
-.bar{height:10px;background:var(--p2);border-radius:9px;overflow:hidden}
-.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--y),#ff9a3c);transition:width .5s}
-#plabel{margin:8px 0 12px;font-size:14px}
-.dots{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.d{min-width:92px;border:1px solid var(--bd);border-radius:10px;padding:6px 10px;font-size:12px;color:var(--mu)}
-.d.dn{color:var(--g);border-color:#1f5a3a}.d.on{color:var(--y);border-color:var(--y)}
-details summary{cursor:pointer;color:var(--mu);font-size:13px;margin-top:6px}
-pre{background:#07070b;border-radius:10px;padding:10px;margin:8px 0 0;height:200px;overflow:auto;font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;color:#c9c9d6}
-dialog{background:var(--p);color:var(--tx);border:1px solid var(--bd);border-radius:18px;padding:22px;width:min(520px,94vw)}
-dialog::backdrop{background:#000a}
-#msg{font-size:13px;color:var(--mu)}
-#final video{max-width:360px;display:block}
-@media(max-width:800px){.hero{grid-template-columns:1fr}.ph{display:none}.g2,.steps{grid-template-columns:1fr}}
-</style></head>
-<body>
-<header>
-  <div class="logo">B</div>
-  <div><b>BLOCK STORY</b><small>AI VIDEO STUDIO</small></div>
-  <span class="sp"></span>
-  <span id="ready" class="chip no"></span>
-  <button class="chip" id="setbtn">⚙ Cài đặt model</button>
-  <div id="strip" hidden><div class="bar"><i id="sbar"></i></div><span id="slabel"></span></div>
-</header>
-<main>
-  <section class="hero">
-    <div>
-      <div class="eb">AI STORY STUDIO · 9:16</div>
-      <h1>Biến một ý tưởng thành <em>video Roblox story</em> chỉ trong vài phút.</h1>
-      <p class="lead">Nhập ý tưởng, AI viết kịch bản có hook và twist, tạo từng cảnh chuyển động bằng model video, gắn phụ đề tiếng Việt rồi ghép thành video dọc sẵn sàng đăng TikTok / Shorts / Reels.</p>
-      <div class="pills"><span><i>1</i>Kịch bản + phân cảnh</span><span><i>2</i>Clip AI từng cảnh</span><span><i>3</i>Video 720×1280 có phụ đề</span></div>
-    </div>
-    <div class="ph">
-      <div class="phone"><div class="scr"><div class="door"></div><div id="pcap">3 GIỜ SÁNG, CÓ AI ĐÓ GÕ CỬA PHÒNG 13B...</div></div></div>
-      <div class="fl" style="left:0;top:60px">🧠 Kịch bản <small id="fcnt">7 cảnh</small></div>
-      <div class="fl" style="right:0;top:190px">🎞 720×1280 <small>MP4</small></div>
-      <div class="fl" style="right:10px;bottom:30px">💬 Phụ đề <small>tiếng Việt</small></div>
-    </div>
-  </section>
-
-  <section class="pn">
-    <h2>Ý tưởng video của bạn</h2>
-    <p class="hint">Mô tả càng rõ nhân vật, bối cảnh và mâu thuẫn thì kịch bản càng hay.</p>
-    <label class="lbl" style="margin-top:0">Ý tưởng / tình huống mở đầu</label>
-    <textarea id="idea" rows="4" placeholder="Ví dụ: Tôi thuê được căn hộ rẻ bất thường ở tầng 13. Chủ nhà đưa tôi 5 luật, trong đó có luật đừng bao giờ mở cửa phòng 13B sau 3 giờ sáng…"></textarea>
-    <div class="row" style="margin-top:12px">
-      <label class="k">Số cảnh <input id="cnt" type="number" min="3" max="10" value="7" style="width:70px"></label>
-      <button id="gen">✨ Viết kịch bản bằng AI</button>
-      <span id="msg"></span>
-    </div>
-  </section>
-
-  <section class="pn">
-    <div class="row" style="justify-content:space-between"><h2>Kịch bản <span id="title" class="badge"></span></h2><div>Tổng: <b id="total">0</b>s / 60s</div></div>
-    <p class="hint">Phụ đề: mỗi dòng là một câu hiện lần lượt. Có thể sửa tay trước khi tạo video.</p>
-    <div class="row" style="margin-top:10px">
-      <label class="lbl">Mô tả nhân vật cố định (áp dụng cho tất cả cảnh)</label>
-      <input type="text" id="character" placeholder="Ví dụ: Teenage Roblox avatar, blocky R15, gray hoodie, short black hair...">
-    </div>
-    <div id="list"></div>
-    <div class="row"><button class="sec" id="add">+ Thêm cảnh</button><button class="sec" id="save">Lưu kịch bản</button></div>
-  </section>
-
-  <section class="pn">
-    <h2>Tiến trình tạo video</h2>
-    <div class="steps"><div class="st" id="s1">① Kịch bản</div><div class="st" id="s2">② Tạo clip</div><div class="st" id="s3">③ Ghép video</div></div>
-    <div class="bar"><i id="bar"></i></div>
-    <div id="plabel"></div>
-    <div class="dots" id="dots"></div>
-    <div class="row">
-      <button id="go">▶ Tạo video</button>
-      <button class="sec" id="concat">Chỉ ghép lại</button>
-      <button class="bad" id="stop" disabled>Dừng</button>
-      <button class="sec bad" id="reset">🗑 Reset tất cả</button>
-      <label class="k"><input type="checkbox" id="force"> Làm lại cả clip đã có</label>
-      <label class="k"><input type="checkbox" id="burn" checked> Chèn phụ đề</label>
-    </div>
-    <p id="ffmpeg-warn" class="hint" style="color:var(--r);display:none;margin:10px 0 0">⚠ Thiếu ffmpeg/ffprobe trên máy. Vui lòng cài đặt và thêm vào PATH (hoặc đặt FFMPEG_PATH/FFPROBE_PATH) trước khi tạo video.</p>
-    <p class="hint" style="margin:10px 0 0">Bản free giới hạn 1 video/phút nên 7 cảnh mất khoảng 7–10 phút. Job đang render được nhớ lại, chạy lại không tốn thêm quota.</p>
-    <details><summary>Nhật ký chi tiết</summary><pre id="log"></pre></details>
-  </section>
-
-  <section class="pn" id="final" hidden><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Video hoàn chỉnh</h2><a class="chip" href="/files/final" download="roblox_story.mp4" style="text-decoration:none">⬇ Tải video</a></div><video id="fv" controls preload="metadata"></video></section>
-</main>
-
-<dialog id="dlg">
-  <h2 style="margin:0 0 4px">Cài đặt model</h2>
-  <p class="hint">Khóa API lưu trong trình duyệt này (localStorage), chỉ gửi tới server cục bộ rồi chuyển cho nhà cung cấp tương ứng.</p>
-  <label class="lbl">🎬 Video — Agnes API key</label>
-  <input id="k_agnes" type="password" placeholder="agnes_xxx" autocomplete="off">
-  <label class="lbl">🧠 AI viết kịch bản — nhà cung cấp</label>
-  <select id="k_pre"><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option><option value="claude">Anthropic Claude</option><option value="deepseek">DeepSeek</option><option value="custom">Tùy chỉnh (tương thích OpenAI)</option></select>
-  <label class="lbl">Base URL (bỏ trống với Claude)</label><input id="k_url">
-  <label class="lbl">Tên model</label><input id="k_model">
-  <label class="lbl">API key</label><input id="k_llm" type="password" autocomplete="off">
-  <p class="hint" style="margin-top:10px">Hiện tại model video chỉ hỗ trợ Agnes. Các key khác dùng cho bước viết kịch bản. Tên model chỉ là gợi ý, hãy sửa theo model bạn có.</p>
-  <div class="row" style="justify-content:flex-end"><button class="sec" id="k_x">Đóng</button><button id="k_ok">Lưu</button></div>
-</dialog>
-
-<script>
-const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const api=async(p,o={})=>{const r=await fetch(p,{...o,headers:{"X-UI":"1","Content-Type":"application/json"}});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j};
-const PRE={openai:{type:"openai",url:"https://api.openai.com/v1",model:"gpt-4o-mini"},gemini:{type:"openai",url:"https://generativelanguage.googleapis.com/v1beta/openai",model:"gemini-2.5-flash"},claude:{type:"anthropic",url:"",model:"claude-sonnet-5-5"},deepseek:{type:"openai",url:"https://api.deepseek.com/v1",model:"deepseek-chat"},custom:{type:"openai",url:"",model:""}};
-let cfg={agnesKey:"",preset:"openai",baseUrl:PRE.openai.url,model:PRE.openai.model,llmKey:""};
-try{Object.assign(cfg,JSON.parse(localStorage.getItem("bs_cfg")||"{}"))}catch{}
-const msg=(t,bad)=>{const m=$("#msg");m.textContent=t;m.style.color=bad?"var(--r)":"var(--mu)"};
-function chip(){const c=$("#ready");c.className="chip "+(cfg.agnesKey?"ok":"no");c.textContent=cfg.agnesKey?"● Sẵn sàng tạo video":"● Thiếu API key video"}
-function openSet(m){$("#k_agnes").value=cfg.agnesKey;$("#k_pre").value=cfg.preset;$("#k_url").value=cfg.baseUrl;$("#k_model").value=cfg.model;$("#k_llm").value=cfg.llmKey;$("#dlg").showModal();if(m)msg(m,1)}
-$("#setbtn").onclick=()=>openSet();$("#ready").onclick=()=>openSet();$("#k_x").onclick=()=>$("#dlg").close();
-$("#k_pre").onchange=e=>{const p=PRE[e.target.value];$("#k_url").value=p.url;$("#k_model").value=p.model};
-$("#k_ok").onclick=()=>{cfg={agnesKey:$("#k_agnes").value.trim(),preset:$("#k_pre").value,baseUrl:$("#k_url").value.trim(),model:$("#k_model").value.trim(),llmKey:$("#k_llm").value.trim()};try{localStorage.setItem("bs_cfg",JSON.stringify(cfg))}catch{}$("#dlg").close();chip()};
-
-let data={scenes:[]},st={clips:[],pending:[],running:false,final:false},clipKey="",finalTs=Date.now();
-let prog={cmd:"",scene:0,pct:0,wait:0,waitAt:0,code:null,chain:false};
-
-function card(s,i){const el=document.createElement("div");el.className="sc";
- el.innerHTML=`<header><b>Cảnh ${i+1}</b><span class="badge bd"></span><label class="k">giây <input type="number" class="sn" min="4" max="12"></label><button class="sec rg" type="button">Tạo lại</button><button class="sec dc" type="button">Xóa clip</button><button class="sec dl" type="button">Xóa</button></header><div class="g2"><div><label class="lbl">Phụ đề (tiếng Việt)</label><textarea class="cp" rows="3"></textarea></div><div><label class="lbl">Prompt (tiếng Anh)</label><textarea class="pr" rows="3"></textarea></div></div><div class="vid"></div>`;
- el.querySelector(".sn").value=s.seconds;el.querySelector(".cp").value=[].concat(s.caption??"").join("\n");el.querySelector(".pr").value=s.prompt||"";
- el.querySelector(".sn").oninput=total;
- el.querySelector(".dl").onclick=()=>{if(!confirm(`Xóa cảnh ${i+1}? Số thứ tự các cảnh sau sẽ đổi.`))return;collect();data.scenes.splice(i,1);render()};
- el.querySelector(".rg").onclick=()=>run("make",{only:[i+1],force:true});
- el.querySelector(".dc").onclick=async()=>{if(!confirm("Xóa clip của cảnh "+(i+1)+"?"))return;try{await fetch("/api/clip/"+(i+1),{method:"DELETE",headers:{"X-UI":"1"}});st=await api("/api/status");paint();}catch(e){msg(e.message,1)}};
- return el}
-function collect(){data.character=$("#character").value.trim();data.scenes=$$(".sc").map((el,i)=>{const l=el.querySelector(".cp").value.split("\n").map(x=>x.trim()).filter(Boolean);return{id:i+1,seconds:Math.round(Number(el.querySelector(".sn").value)||8),caption:l.length>1?l:l[0]||"",prompt:el.querySelector(".pr").value.trim()}});return data}
-function total(){const t=$$(".sn").reduce((a,e)=>a+(Number(e.value)||0),0);const e=$("#total");e.textContent=t;e.style.color=t===60?"var(--g)":"var(--r)"}
-function render(){$("#list").replaceChildren(...data.scenes.map(card));$("#title").textContent=data.title||"";$("#fcnt").textContent=data.scenes.length+" cảnh";
- $("#character").value=data.character||"";const c=[].concat(data.scenes[0]?.caption||"")[0];if(c)$("#pcap").textContent=c;clipKey="";total();paint()}
-async function save(){collect();await api("/api/scenes",{method:"PUT",body:JSON.stringify(data)})}
-
-let tt;$("#list").addEventListener("input",()=>{clearTimeout(tt);tt=setTimeout(()=>{if(!st.running)save().then(()=>msg("Đã tự lưu")).catch(()=>{})},900)});$("#character").addEventListener("input",()=>{clearTimeout(tt);tt=setTimeout(()=>{if(!st.running)save().then(()=>msg("Đã tự lưu mô tả nhân vật")).catch(()=>{})},900)});
-const ide=$("#idea");try{ide.value=localStorage.getItem("bs_idea")||""}catch{}
-ide.oninput=()=>{try{localStorage.setItem("bs_idea",ide.value)}catch{}};
-ide.onkeydown=e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))$("#gen").click()};
-$("#save").onclick=()=>save().then(()=>msg("Đã lưu kịch bản")).catch(e=>msg(e.message,1));
-$("#add").onclick=()=>{collect();data.scenes.push({id:data.scenes.length+1,seconds:8,caption:"",prompt:""});render()};
-$("#gen").onclick=async()=>{const idea=$("#idea").value.trim();if(!idea)return msg("Nhập ý tưởng trước.",1);if(!cfg.llmKey)return openSet("Cần API key cho AI viết kịch bản.");
- if(collect().scenes.some(s=>s.prompt)&&!confirm("Kịch bản hiện tại sẽ bị thay bằng kịch bản mới. Tiếp tục?"))return;
- const b=$("#gen");b.disabled=true;b.textContent="Đang viết kịch bản…";
- try{const j=await api("/api/script",{method:"POST",body:JSON.stringify({idea,count:+$("#cnt").value,provider:{type:PRE[cfg.preset].type,baseUrl:cfg.baseUrl,model:cfg.model,key:cfg.llmKey}})});
-  data={title:j.title,scenes:j.scenes};render();await save();msg("Đã viết kịch bản. Kiểm tra rồi bấm Tạo video.")}catch(e){msg(e.message,1)}
- b.disabled=false;b.textContent="✨ Viết kịch bản bằng AI"};
-
-async function run(cmd,o={}){try{await save();const b={cmd};
- if(cmd==="make"){if(!cfg.agnesKey){prog.chain=false;return openSet("Cần API key Agnes để tạo video.")}b.key=cfg.agnesKey;b.force=!!o.force;if(o.only)b.only=o.only}else b.burn=$("#burn").checked;
- await api("/api/run",{method:"POST",body:JSON.stringify(b)});st.running=true;prog.cmd=cmd;paint();loop()}catch(e){prog.chain=false;msg(e.message,1)}}
-$("#go").onclick=()=>{prog.chain=true;run("make",{force:$("#force").checked})};
-$("#concat").onclick=()=>run("concat");
-$("#stop").onclick=()=>{prog.chain=false;api("/api/stop",{method:"POST",body:"{}"}).catch(e=>msg(e.message,1))};
-$("#reset").onclick=async()=>{if(!confirm("Xóa toàn bộ clip đã tạo, jobs.json và video cuối? Hành động không hoàn tác."))return;try{await api("/api/reset",{method:"POST"});st=await api("/api/status");paint();msg("Đã reset tất cả.")}catch(e){msg(e.message,1)}};
-
-function parse(l){let m;
- if(!/──/.test(l)&&/^(error|Error|Chạy|thiếu|Thiếu)|lỗi/.test(l))prog.err=l.replace(/^error:\s*/i,"").slice(0,140);
- if(m=/chạy: (\w+)/.exec(l)){prog.cmd=m[1];prog.code=null;prog.scene=0;prog.pct=0;prog.err=""}
- else if(m=/scene (\d+): .*(đang render|tiếp tục job)/.exec(l)){prog.scene=+m[1];prog.pct=0;prog.wait=0}
- else if(/scene (\d+): xong/.test(l)){prog.scene=0;prog.pct=0}
- else if(m=/render (\d+)%/.exec(l))prog.pct=+m[1];
- else if(m=/chờ (\d+)s/.exec(l)){prog.wait=+m[1];prog.waitAt=Date.now()}
- else if(m=/kết thúc \(mã (\d+)\)/.exec(l)){prog.code=+m[1];prog.scene=0;if(prog.cmd==="concat"&&prog.code===0)finalTs=Date.now();
-  if(prog.chain){prog.chain=false;if(prog.cmd==="make"&&prog.code===0)setTimeout(()=>run("concat"),800)}}}
-
-function paint(){
- const n=data.scenes.length,has=i=>st.clips.includes(i+1),done=data.scenes.filter((_,i)=>has(i)).length;
- const mk=st.running&&prog.cmd==="make",cc=st.running&&prog.cmd==="concat";
- $("#s1").className="st "+(n&&data.scenes.every(s=>s.prompt)?"dn":"");
- $("#s2").className="st "+(mk?"on":n&&done===n?"dn":"");
- $("#s3").className="st "+(cc?"on":st.final&&!mk?"dn":"");
- const part=n?(done+(mk&&prog.scene?prog.pct/100:0))/n:0;
- const pc=Math.round(Math.min(100,cc?92:part*85+(st.final&&!mk?15:0)));
- const rest=Math.max(0,Math.round(prog.wait-(Date.now()-prog.waitAt)/1000));
- const eta=mk&&n>done?` · còn ~${Math.ceil((n-done)*70/60)} phút`:"";
- const lab=(mk&&prog.scene?`Cảnh ${prog.scene}/${n} · đang render ${prog.pct}%`:mk&&rest>0&&prog.wait?`Chờ giới hạn 1 video/phút · còn ${rest}s`:cc?"Đang ghép video và chèn phụ đề…":st.running?"Đang chạy…":prog.code>0?"Có lỗi: "+(prog.err||"xem nhật ký chi tiết"):st.final&&done===n&&n?"Hoàn tất ✓":`Đã có ${done}/${n} clip`)+(st.running?eta:"");
- $("#bar").style.width=pc+"%";$("#sbar").style.width=pc+"%";$("#plabel").textContent=lab;$("#slabel").textContent=pc+"% · "+lab;
- $("#strip").hidden=!(st.running||prog.code>0);document.title=(st.running?`(${pc}%) `:"")+"Block Story · AI Video Studio";
- $("#dots").replaceChildren(...data.scenes.map((_,i)=>{const d=document.createElement("div");const on=mk&&prog.scene===i+1;
-  d.className="d "+(has(i)?"dn":on?"on":"");d.textContent=`Cảnh ${i+1} · `+(has(i)?"xong ✓":on?prog.pct+"%":st.pending.includes(i+1)?"chờ render":"chưa có");return d}));
- $$(".sc").forEach((el,i)=>{const b=el.querySelector(".bd");const info=(st.clipsDetail||[]).find(c=>c.id===i+1);const extra=info?" · "+info.dur.toFixed(1)+"s · "+(info.size/1048576).toFixed(1)+"MB":"";b.textContent=has(i)?"đã có clip"+extra:st.pending.includes(i+1)?"đang render":"chưa có clip";b.className="badge bd "+(has(i)?"ok":st.pending.includes(i+1)?"w":"")});
- const ck=st.clips.slice().sort().join(",");
- if(ck!==clipKey){clipKey=ck;$$(".sc").forEach((el,i)=>{const box=el.querySelector(".vid");box.innerHTML=has(i)?`<video controls preload="metadata" src="/files/clip/scene_${String(i+1).padStart(2,"0")}.mp4?t=${Date.now()}"></video>`:""})}
- $("#final").hidden=!st.final;const fv=$("#fv");if(st.final&&fv.dataset.t!=finalTs){fv.dataset.t=finalTs;fv.src="/files/final?t="+finalTs}
- const ffOk = st.ffmpeg !== false; // mac da duoc kiem tra tu server
-$("#ffmpeg-warn").style.display = st.running ? "none" : ffOk ? "none" : "block";
-for(const id of["go","concat"])$("#"+id).disabled = st.running || !ffOk;
-for(const id of["save","add","gen"])$("#"+id).disabled = st.running;
-$("#stop").disabled = !st.running;}
-
-let logPos=0;
-async function pollLog(){try{const j=await api("/api/log?from="+logPos);if(j.lines.length){const pre=$("#log"),end=pre.scrollTop+pre.clientHeight>=pre.scrollHeight-8;j.lines.forEach(parse);pre.textContent+=j.lines.join("\n")+"\n";if(end)pre.scrollTop=pre.scrollHeight}logPos=j.next}catch{}}
-async function pollSt(){try{st=await api("/api/status");paint()}catch{}}
-let lt;const loop=async()=>{clearTimeout(lt);await pollLog();await pollSt();lt=setTimeout(loop,st.running?1200:4000)};
-(async()=>{chip();try{data=await api("/api/scenes");render()}catch(e){msg("Không đọc được scenes.json: "+e.message,1)}
- loop()})();
-</script>
-</body></html>
+1	<!doctype html>
+2	<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+3	<title>Block Story · AI Video Studio</title>
+4	<style>
+5	:root{--bg:#0a0a0f;--p:#13131b;--p2:#1a1a24;--bd:#262634;--tx:#f4f4f8;--mu:#8d8da1;--y:#ffc933;--g:#4ade80;--r:#f87171}
+6	*{box-sizing:border-box}
+7	body{margin:0;background:radial-gradient(900px 500px at 80% 0,#2a1a14,transparent 60%),var(--bg);color:var(--tx);font:15px/1.55 system-ui,"Segoe UI",sans-serif}
+8	header{flex-wrap:wrap;position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:10px 24px;background:#0a0a0fe0;backdrop-filter:blur(10px);border-bottom:1px solid var(--bd)}
+9	.logo{width:34px;height:34px;border-radius:9px;background:var(--y);display:grid;place-items:center;color:#111;font-weight:900;box-shadow:0 0 20px #ffc93355}
+10	header b{display:block;font-size:15px;letter-spacing:.04em;line-height:1.1}header small{font-size:10px;letter-spacing:.18em;color:var(--mu)}
+11	.sp{flex:1}
+12	#strip{flex-basis:100%;display:flex;gap:14px;align-items:center;padding:2px 0 0}#strip .bar{flex:1;height:6px}#slabel{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%}
+13	.chip{border:1px solid var(--bd);background:var(--p);color:var(--tx);border-radius:99px;padding:6px 14px;font-size:13px;cursor:pointer}
+14	.chip.ok{color:var(--g);border-color:#1f5a3a;background:#0f2a1c}.chip.no{color:var(--y);border-color:#6b5316;background:#2a2108}
+15	main{max-width:1100px;margin:0 auto;padding:0 20px 80px}
+16	.hero{display:grid;grid-template-columns:1.2fr 1fr;gap:30px;align-items:center;padding:56px 0 24px}
+17	.eb{color:var(--y);font-size:12px;letter-spacing:.2em;font-weight:700}
+18	.eb:before{content:"";display:inline-block;width:22px;height:2px;background:var(--y);vertical-align:middle;margin-right:10px}
+19	h1{font-size:clamp(34px,5vw,56px);line-height:1.05;margin:10px 0 16px;letter-spacing:-.02em}h1 em{color:var(--y);font-style:normal}
+20	.lead{color:var(--mu);max-width:560px;margin:0}
+21	.pills{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+22	.pills span{border:1px solid var(--bd);background:var(--p);border-radius:10px;padding:7px 12px;font-size:13px}
+23	.pills i{color:var(--y);font-style:normal;font-weight:800;margin-right:6px}
+24	.ph{position:relative;height:430px}
+25	.phone{width:215px;height:430px;margin:0 auto;border:2px solid #3a3a4a;border-radius:34px;padding:8px;background:#0d0d13;box-shadow:0 0 60px #ff8a3d22}
+26	.scr{height:100%;border-radius:26px;overflow:hidden;position:relative;background:radial-gradient(circle at 50% 60%,#ff9a3c,#a2432f 40%,#3b1d4d 80%)}
+27	.door{position:absolute;left:50%;bottom:24%;width:90px;height:140px;transform:translateX(-50%);background:linear-gradient(#5a3a4a,#2e1d2c);border-radius:6px 6px 0 0}
+28	.door:after{content:"";position:absolute;right:10px;top:70px;width:7px;height:7px;border-radius:50%;background:var(--y)}
+29	#pcap{position:absolute;left:12px;right:12px;bottom:16px;background:#000c;border-radius:8px;padding:8px;text-align:center;font-weight:800;font-size:12px;text-transform:uppercase}
+30	.fl{position:absolute;background:var(--p2);border:1px solid var(--bd);border-radius:12px;padding:7px 12px;font-size:12px;box-shadow:0 8px 24px #0008}
+31	.fl small{color:var(--mu);margin-left:4px}
+32	.pn{background:var(--p);border:1px solid var(--bd);border-radius:18px;padding:22px;margin-top:18px}
+33	.pn h2{margin:0 0 4px;font-size:20px}.hint{color:var(--mu);font-size:13px;margin:0 0 14px}
+34	input,textarea,select{background:#0d0d13;border:1px solid var(--bd);color:var(--tx);border-radius:10px;padding:9px 12px;font:inherit;width:100%}
+35	textarea{resize:vertical}input:focus,textarea:focus,select:focus{outline:1px solid var(--y)}
+36	.lbl{font-size:12px;color:var(--mu);margin:10px 0 4px;display:block}
+37	.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+38	button{font:inherit;border:0;border-radius:10px;padding:9px 16px;cursor:pointer;background:var(--y);color:#15120a;font-weight:700}
+39	button.sec{background:transparent;color:var(--tx);border:1px solid var(--bd);font-weight:500}
+40	button.bad{background:var(--r);color:#fff}button:disabled{opacity:.4;cursor:not-allowed}
+41	label.k{display:flex;gap:6px;align-items:center;color:var(--mu);font-size:13px}label.k input{width:auto}
+42	.sc{border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px;background:var(--p2)}
+43	.sc header{all:unset;display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+44	.sc header b{margin-right:auto;display:inline}
+45	.sc .sn{width:64px}.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+46	video{width:100%;max-height:240px;background:#000;border-radius:10px;margin-top:8px}
+47	.badge{font-size:11px;padding:2px 9px;border-radius:99px;border:1px solid var(--bd);color:var(--mu)}
+48	.badge.ok{color:var(--g);border-color:#1f5a3a}.badge.w{color:var(--y);border-color:#6b5316}
+49	.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 14px}
+50	.st{border:1px solid var(--bd);border-radius:12px;padding:10px 12px;color:var(--mu);font-size:14px}
+51	.st.on{border-color:var(--y);color:var(--tx);background:#2a21081a}.st.dn{border-color:#1f5a3a;color:var(--g)}
+52	.bar{height:10px;background:var(--p2);border-radius:9px;overflow:hidden}
+53	.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--y),#ff9a3c);transition:width .5s}
+54	#plabel{margin:8px 0 12px;font-size:14px}
+55	.dots{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+56	.d{min-width:92px;border:1px solid var(--bd);border-radius:10px;padding:6px 10px;font-size:12px;color:var(--mu)}
+57	.d.dn{color:var(--g);border-color:#1f5a3a}.d.on{color:var(--y);border-color:var(--y)}
+58	details summary{cursor:pointer;color:var(--mu);font-size:13px;margin-top:6px}
+59	pre{background:#07070b;border-radius:10px;padding:10px;margin:8px 0 0;height:200px;overflow:auto;font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;color:#c9c9d6}
+60	dialog{background:var(--p);color:var(--tx);border:1px solid var(--bd);border-radius:18px;padding:22px;width:min(520px,94vw)}
+61	dialog::backdrop{background:#000a}
+62	#msg{font-size:13px;color:var(--mu)}
+63	#final video{max-width:360px;display:block}
+64	@media(max-width:800px){.hero{grid-template-columns:1fr}.ph{display:none}.g2,.steps{grid-template-columns:1fr}}
+65	</style></head>
+66	<body>
+67	<header>
+68	  <div class="logo">B</div>
+69	  <div><b>BLOCK STORY</b><small>AI VIDEO STUDIO</small></div>
+70	  <span class="sp"></span>
+71	  <span id="ready" class="chip no"></span>
+72	  <button class="chip" id="setbtn">⚙ Cài đặt model</button>
+73	  <div id="strip" hidden><div class="bar"><i id="sbar"></i></div><span id="slabel"></span></div>
+74	</header>
+75	<main>
+76	  <section class="hero">
+77	    <div>
+78	      <div class="eb">AI STORY STUDIO · 9:16</div>
+79	      <h1>Biến một ý tưởng thành <em>video Roblox story</em> chỉ trong vài phút.</h1>
+80	      <p class="lead">Nhập ý tưởng, AI viết kịch bản có hook và twist, tạo từng cảnh chuyển động bằng model video, gắn phụ đề tiếng Việt rồi ghép thành video dọc sẵn sàng đăng TikTok / Shorts / Reels.</p>
+81	      <div class="pills"><span><i>1</i>Kịch bản + phân cảnh</span><span><i>2</i>Clip AI từng cảnh</span><span><i>3</i>Video 720×1280 có phụ đề</span></div>
+82	    </div>
+83	    <div class="ph">
+84	      <div class="phone"><div class="scr"><div class="door"></div><div id="pcap">3 GIỜ SÁNG, CÓ AI ĐÓ GÕ CỬA PHÒNG 13B...</div></div></div>
+85	      <div class="fl" style="left:0;top:60px">🧠 Kịch bản <small id="fcnt">7 cảnh</small></div>
+86	      <div class="fl" style="right:0;top:190px">🎞 720×1280 <small>MP4</small></div>
+87	      <div class="fl" style="right:10px;bottom:30px">💬 Phụ đề <small>tiếng Việt</small></div>
+88	    </div>
+89	  </section>
+90	
+91	  <section class="pn">
+92	    <h2>Ý tưởng video của bạn</h2>
+93	    <p class="hint">Mô tả càng rõ nhân vật, bối cảnh và mâu thuẫn thì kịch bản càng hay.</p>
+94	    <label class="lbl" style="margin-top:0">Ý tưởng / tình huống mở đầu</label>
+95	    <textarea id="idea" rows="4" placeholder="Ví dụ: Tôi thuê được căn hộ rẻ bất thường ở tầng 13. Chủ nhà đưa tôi 5 luật, trong đó có luật đừng bao giờ mở cửa phòng 13B sau 3 giờ sáng…"></textarea>
+96	    <div class="row" style="margin-top:12px">
+97	      <label class="k">Số cảnh <input id="cnt" type="number" min="3" max="10" value="7" style="width:70px"></label>
+98	      <button id="gen">✨ Viết kịch bản bằng AI</button>
+99	      <span id="msg"></span>
+100	    </div>
+101	  </section>
+102	
+103	  <section class="pn">
+104	    <div class="row" style="justify-content:space-between"><h2>Kịch bản <span id="title" class="badge"></span></h2><div>Tổng: <b id="total">0</b>s / 60s</div></div>
+105	    <p class="hint">Phụ đề: mỗi dòng là một câu hiện lần lượt. Có thể sửa tay trước khi tạo video.</p>
+106	    <div id="list"></div>
+107	    <div class="row"><button class="sec" id="add">+ Thêm cảnh</button><button class="sec" id="save">Lưu kịch bản</button></div>
+108	  </section>
+109	
+110	  <section class="pn">
+111	    <h2>Tiến trình tạo video</h2>
+112	    <div class="steps"><div class="st" id="s1">① Kịch bản</div><div class="st" id="s2">② Tạo clip</div><div class="st" id="s3">③ Ghép video</div></div>
+113	    <div class="bar"><i id="bar"></i></div>
+114	    <div id="plabel"></div>
+115	    <div class="dots" id="dots"></div>
+116	    <div class="row">
+117	      <button id="go">▶ Tạo video</button>
+118	      <button class="sec" id="concat">Chỉ ghép lại</button>
+119	      <button class="bad" id="stop" disabled>Dừng</button>
+120	      <label class="k"><input type="checkbox" id="force"> Làm lại cả clip đã có</label>
+121	      <label class="k"><input type="checkbox" id="burn" checked> Chèn phụ đề</label>
+122	    </div>
+123	    <p class="hint" style="margin:10px 0 0">Bản free giới hạn 1 video/phút nên 7 cảnh mất khoảng 7–10 phút. Job đang render được nhớ lại, chạy lại không tốn thêm quota.</p>
+124	    <details><summary>Nhật ký chi tiết</summary><pre id="log"></pre></details>
+125	  </section>
+126	
+127	  <section class="pn" id="final" hidden><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Video hoàn chỉnh</h2><a class="chip" href="/files/final" download="roblox_story.mp4" style="text-decoration:none">⬇ Tải video</a></div><video id="fv" controls preload="metadata"></video></section>
+128	</main>
+129	
+130	<dialog id="dlg">
+131	  <h2 style="margin:0 0 4px">Cài đặt model</h2>
+132	  <p class="hint">Khóa API lưu trong trình duyệt này (localStorage), chỉ gửi tới server cục bộ rồi chuyển cho nhà cung cấp tương ứng.</p>
+133	  <label class="lbl">🎬 Video — Agnes API key</label>
+134	  <input id="k_agnes" type="password" placeholder="agnes_xxx" autocomplete="off">
+135	  <label class="lbl">🧠 AI viết kịch bản — nhà cung cấp</label>
+136	  <select id="k_pre"><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option><option value="claude">Anthropic Claude</option><option value="deepseek">DeepSeek</option><option value="custom">Tùy chỉnh (tương thích OpenAI)</option></select>
+137	  <label class="lbl">Base URL (bỏ trống với Claude)</label><input id="k_url">
+138	  <label class="lbl">Tên model</label><input id="k_model">
+139	  <label class="lbl">API key</label><input id="k_llm" type="password" autocomplete="off">
+140	  <p class="hint" style="margin-top:10px">Hiện tại model video chỉ hỗ trợ Agnes. Các key khác dùng cho bước viết kịch bản. Tên model chỉ là gợi ý, hãy sửa theo model bạn có.</p>
+141	  <div class="row" style="justify-content:flex-end"><button class="sec" id="k_x">Đóng</button><button id="k_ok">Lưu</button></div>
+142	</dialog>
+143	
+144	<script>
+145	const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+146	const api=async(p,o={})=>{const r=await fetch(p,{...o,headers:{"X-UI":"1","Content-Type":"application/json"}});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j};
+147	const PRE={openai:{type:"openai",url:"https://api.openai.com/v1",model:"gpt-4o-mini"},gemini:{type:"openai",url:"https://generativelanguage.googleapis.com/v1beta/openai",model:"gemini-2.5-flash"},claude:{type:"anthropic",url:"",model:"claude-sonnet-5-5"},deepseek:{type:"openai",url:"https://api.deepseek.com/v1",model:"deepseek-chat"},custom:{type:"openai",url:"",model:""}};
+148	let cfg={agnesKey:"",preset:"openai",baseUrl:PRE.openai.url,model:PRE.openai.model,llmKey:""};
+149	try{Object.assign(cfg,JSON.parse(localStorage.getItem("bs_cfg")||"{}"))}catch{}
+150	const msg=(t,bad)=>{const m=$("#msg");m.textContent=t;m.style.color=bad?"var(--r)":"var(--mu)"};
+151	function chip(){const c=$("#ready");c.className="chip "+(cfg.agnesKey?"ok":"no");c.textContent=cfg.agnesKey?"● Sẵn sàng tạo video":"● Thiếu API key video"}
+152	function openSet(m){$("#k_agnes").value=cfg.agnesKey;$("#k_pre").value=cfg.preset;$("#k_url").value=cfg.baseUrl;$("#k_model").value=cfg.model;$("#k_llm").value=cfg.llmKey;$("#dlg").showModal();if(m)msg(m,1)}
+153	$("#setbtn").onclick=()=>openSet();$("#ready").onclick=()=>openSet();$("#k_x").onclick=()=>$("#dlg").close();
+154	$("#k_pre").onchange=e=>{const p=PRE[e.target.value];$("#k_url").value=p.url;$("#k_model").value=p.model};
+155	$("#k_ok").onclick=()=>{cfg={agnesKey:$("#k_agnes").value.trim(),preset:$("#k_pre").value,baseUrl:$("#k_url").value.trim(),model:$("#k_model").value.trim(),llmKey:$("#k_llm").value.trim()};try{localStorage.setItem("bs_cfg",JSON.stringify(cfg))}catch{}$("#dlg").close();chip()};
+156	
+157	let data={scenes:[]},st={clips:[],pending:[],running:false,final:false},clipKey="",finalTs=Date.now();
+158	let prog={cmd:"",scene:0,pct:0,wait:0,waitAt:0,code:null,chain:false};
+159	
+160	function card(s,i){const el=document.createElement("div");el.className="sc";
+161	 el.innerHTML=`<header><b>Cảnh ${i+1}</b><span class="badge bd"></span><label class="k">giây <input type="number" class="sn" min="4" max="12"></label><button class="sec rg" type="button">Tạo lại</button><button class="sec dl" type="button">Xóa</button></header><div class="g2"><div><label class="lbl">Phụ đề (tiếng Việt)</label><textarea class="cp" rows="3"></textarea></div><div><label class="lbl">Prompt (tiếng Anh)</label><textarea class="pr" rows="3"></textarea></div></div><div class="vid"></div>`;
+162	 el.querySelector(".sn").value=s.seconds;el.querySelector(".cp").value=[].concat(s.caption??"").join("\n");el.querySelector(".pr").value=s.prompt||"";
+163	 el.querySelector(".sn").oninput=total;
+164	 el.querySelector(".dl").onclick=()=>{if(!confirm(`Xóa cảnh ${i+1}? Số thứ tự các cảnh sau sẽ đổi.`))return;collect();data.scenes.splice(i,1);render()};
+165	 el.querySelector(".rg").onclick=()=>run("make",{only:[i+1],force:true});
+166	 return el}
+167	function collect(){data.character=$("#character").value.trim();data.scenes=$(".sc").map((el,i)=>{const l=el.querySelector(".cp").value.split("\n").map(x=>x.trim()).filter(Boolean);return{id:i+1,seconds:Math.round(Number(el.querySelector(".sn").value)||8),caption:l.length>1?l:l[0]||"",prompt:el.querySelector(".pr").value.trim()}});return data}
+168	function total(){const t=$$(".sn").reduce((a,e)=>a+(Number(e.value)||0),0);const e=$("#total");e.textContent=t;e.style.color=t===60?"var(--g)":"var(--r)"}
+169	function render(){$("#list").replaceChildren(...data.scenes.map(card));$("#title").textContent=data.title||"";$("#fcnt").textContent=data.scenes.length+" cảnh";
+ $("#character").value=data.character||"";
+170	 const c=[].concat(data.scenes[0]?.caption||"")[0];if(c)$("#pcap").textContent=c;clipKey="";total();paint()}
+171	async function save(){collect();await api("/api/scenes",{method:"PUT",body:JSON.stringify(data)})}
+172	
+173	let tt;$("#list").addEventListener("input",()=>{clearTimeout(tt);tt=setTimeout(()=>{if(!st.running)save().then(()=>msg("Đã tự lưu")).catch(()=>{})},900)});
+$("#character").addEventListener("input",()=>{clearTimeout(tt);tt=setTimeout(()=>{if(!st.running)save().then(()=>msg("Đã tự lưu mô tả nhân vật")).catch(()=>{})},900)});
+174	const ide=$("#idea");try{ide.value=localStorage.getItem("bs_idea")||""}catch{}
+175	ide.oninput=()=>{try{localStorage.setItem("bs_idea",ide.value)}catch{}};
+176	ide.onkeydown=e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))$("#gen").click()};
+177	$("#save").onclick=()=>save().then(()=>msg("Đã lưu kịch bản")).catch(e=>msg(e.message,1));
+178	$("#add").onclick=()=>{collect();data.scenes.push({id:data.scenes.length+1,seconds:8,caption:"",prompt:""});render()};
+179	$("#gen").onclick=async()=>{const idea=$("#idea").value.trim();if(!idea)return msg("Nhập ý tưởng trước.",1);if(!cfg.llmKey)return openSet("Cần API key cho AI viết kịch bản.");
+180	 if(collect().scenes.some(s=>s.prompt)&&!confirm("Kịch bản hiện tại sẽ bị thay bằng kịch bản mới. Tiếp tục?"))return;
+181	 const b=$("#gen");b.disabled=true;b.textContent="Đang viết kịch bản…";
+182	 try{const j=await api("/api/script",{method:"POST",body:JSON.stringify({idea,count:+$("#cnt").value,provider:{type:PRE[cfg.preset].type,baseUrl:cfg.baseUrl,model:cfg.model,key:cfg.llmKey}})});
+183	  data={title:j.title,scenes:j.scenes};render();await save();msg("Đã viết kịch bản. Kiểm tra rồi bấm Tạo video.")}catch(e){msg(e.message,1)}
+184	 b.disabled=false;b.textContent="✨ Viết kịch bản bằng AI"};
+185	
+186	async function run(cmd,o={}){try{await save();const b={cmd};
+187	 if(cmd==="make"){if(!cfg.agnesKey){prog.chain=false;return openSet("Cần API key Agnes để tạo video.")}b.key=cfg.agnesKey;b.force=!!o.force;if(o.only)b.only=o.only}else b.burn=$("#burn").checked;
+188	 await api("/api/run",{method:"POST",body:JSON.stringify(b)});st.running=true;prog.cmd=cmd;paint();loop()}catch(e){prog.chain=false;msg(e.message,1)}}
+189	$("#go").onclick=()=>{prog.chain=true;run("make",{force:$("#force").checked})};
+190	$("#concat").onclick=()=>run("concat");
+191	$("#stop").onclick=()=>{prog.chain=false;api("/api/stop",{method:"POST",body:"{}"}).catch(e=>msg(e.message,1))};
+192	
+193	function parse(l){let m;
+194	 if(!/──/.test(l)&&/^(error|Error|Chạy|thiếu|Thiếu)|lỗi/.test(l))prog.err=l.replace(/^error:\s*/i,"").slice(0,140);
+195	 if(m=/chạy: (\w+)/.exec(l)){prog.cmd=m[1];prog.code=null;prog.scene=0;prog.pct=0;prog.err=""}
+196	 else if(m=/scene (\d+): .*(đang render|tiếp tục job)/.exec(l)){prog.scene=+m[1];prog.pct=0;prog.wait=0}
+197	 else if(/scene (\d+): xong/.test(l)){prog.scene=0;prog.pct=0}
+198	 else if(m=/render (\d+)%/.exec(l))prog.pct=+m[1];
+199	 else if(m=/chờ (\d+)s/.exec(l)){prog.wait=+m[1];prog.waitAt=Date.now()}
+200	 else if(m=/kết thúc \(mã (\d+)\)/.exec(l)){prog.code=+m[1];prog.scene=0;if(prog.cmd==="concat"&&prog.code===0)finalTs=Date.now();
+201	  if(prog.chain){prog.chain=false;if(prog.cmd==="make"&&prog.code===0)setTimeout(()=>run("concat"),800)}}}
+202	
+203	function paint(){
+204	 const n=data.scenes.length,has=i=>st.clips.includes(i+1),done=data.scenes.filter((_,i)=>has(i)).length;
+205	 const mk=st.running&&prog.cmd==="make",cc=st.running&&prog.cmd==="concat";
+206	 $("#s1").className="st "+(n&&data.scenes.every(s=>s.prompt)?"dn":"");
+207	 $("#s2").className="st "+(mk?"on":n&&done===n?"dn":"");
+208	 $("#s3").className="st "+(cc?"on":st.final&&!mk?"dn":"");
+209	 const part=n?(done+(mk&&prog.scene?prog.pct/100:0))/n:0;
+210	 const pc=Math.round(Math.min(100,cc?92:part*85+(st.final&&!mk?15:0)));
+211	 const rest=Math.max(0,Math.round(prog.wait-(Date.now()-prog.waitAt)/1000));
+212	 const eta=mk&&n>done?` · còn ~${Math.ceil((n-done)*70/60)} phút`:"";
+213	 const lab=(mk&&prog.scene?`Cảnh ${prog.scene}/${n} · đang render ${prog.pct}%`:mk&&rest>0&&prog.wait?`Chờ giới hạn 1 video/phút · còn ${rest}s`:cc?"Đang ghép video và chèn phụ đề…":st.running?"Đang chạy…":prog.code>0?"Có lỗi: "+(prog.err||"xem nhật ký chi tiết"):st.final&&done===n&&n?"Hoàn tất ✓":`Đã có ${done}/${n} clip`)+(st.running?eta:"");
+214	 $("#bar").style.width=pc+"%";$("#sbar").style.width=pc+"%";$("#plabel").textContent=lab;$("#slabel").textContent=pc+"% · "+lab;
+215	 $("#strip").hidden=!(st.running||prog.code>0);document.title=(st.running?`(${pc}%) `:"")+"Block Story · AI Video Studio";
+216	 $("#dots").replaceChildren(...data.scenes.map((_,i)=>{const d=document.createElement("div");const on=mk&&prog.scene===i+1;
+217	  d.className="d "+(has(i)?"dn":on?"on":"");d.textContent=`Cảnh ${i+1} · `+(has(i)?"xong ✓":on?prog.pct+"%":st.pending.includes(i+1)?"chờ render":"chưa có");return d}));
+218	 $$(".sc").forEach((el,i)=>{const b=el.querySelector(".bd");b.textContent=has(i)?"đã có clip":st.pending.includes(i+1)?"đang render":"chưa có clip";b.className="badge bd "+(has(i)?"ok":st.pending.includes(i+1)?"w":"")});
+219	 const ck=st.clips.slice().sort().join(",");
+220	 if(ck!==clipKey){clipKey=ck;$$(".sc").forEach((el,i)=>{const box=el.querySelector(".vid");box.innerHTML=has(i)?`<video controls preload="metadata" src="/files/clip/scene_${String(i+1).padStart(2,"0")}.mp4?t=${Date.now()}"></video>`:""})}
+221	 $("#final").hidden=!st.final;const fv=$("#fv");if(st.final&&fv.dataset.t!=finalTs){fv.dataset.t=finalTs;fv.src="/files/final?t="+finalTs}
+222	 for(const id of["go","concat","save","add","gen"])$("#"+id).disabled=st.running;$("#stop").disabled=!st.running}
+223	
+224	let logPos=0;
+225	async function pollLog(){try{const j=await api("/api/log?from="+logPos);if(j.lines.length){const pre=$("#log"),end=pre.scrollTop+pre.clientHeight>=pre.scrollHeight-8;j.lines.forEach(parse);pre.textContent+=j.lines.join("\n")+"\n";if(end)pre.scrollTop=pre.scrollHeight}logPos=j.next}catch{}}
+226	async function pollSt(){try{st=await api("/api/status");paint()}catch{}}
+227	let lt;const loop=async()=>{clearTimeout(lt);await pollLog();await pollSt();lt=setTimeout(loop,st.running?1200:4000)};
+228	(async()=>{chip();try{data=await api("/api/scenes");render()}catch(e){msg("Không đọc được scenes.json: "+e.message,1)}
+229	 loop()})();
+230	</script>
+231	</body></html>
+232	
