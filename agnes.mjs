@@ -96,14 +96,29 @@ function apiKey() {
   return key;
 }
 
-// Mô tả nhân vật cố định được prepend vào prompt mọi cảnh; bỏ qua nếu prompt đã chứa nó.
+// Mô tả nhân vật cố định được prepend vào prompt mọi cảnh. Bỏ các mệnh đề đã có
+// nguyên văn trong prompt cảnh để tránh lặp style (vd: "blocky R15", "gray hoodie").
+function normPromptText(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
 function scenePrompt(scene, cfg) {
   const base = String(scene.prompt || "").trim();
   const character = String(cfg.character || "").trim();
   if (!character) return base;
   if (!base) return character;
-  if (base.toLowerCase().includes(character.toLowerCase())) return base;
-  return `${character}\n${base}`;
+  const baseNorm = ` ${normPromptText(base)} `;
+  const charNorm = normPromptText(character);
+  if (charNorm && baseNorm.includes(` ${charNorm} `)) return base;
+  const clauses = character.split(/[,;.\n]+/).map((x) => x.trim()).filter(Boolean);
+  const missing = clauses.filter((cl) => {
+    const n = normPromptText(cl);
+    return n && !baseNorm.includes(` ${n} `);
+  });
+  if (!missing.length) return base;
+  return `${missing.join(", ")}\n${base}`;
 }
 
 async function createJob(key, scene, cfg) {

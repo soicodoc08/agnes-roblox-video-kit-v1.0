@@ -19,15 +19,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
 
       - name: Cài ffmpeg/ffprobe
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
+      - name: Cài npm dependencies + Chromium cho E2E
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
       - name: Kiểm tra cú pháp
         run: npm run check
 
-      - name: Test proxy + UI (không cần ffmpeg)
+      - name: Test proxy + UI + prompt (không cần ffmpeg)
         run: npm run test:fast
 
       - name: Test agnes.mjs (resume, character, phụ đề, ghép video)
         run: node test/test_make.mjs
+
+      - name: Test E2E giao diện (Playwright)
+        run: npm run test:e2e

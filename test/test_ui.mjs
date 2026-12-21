@@ -54,8 +54,10 @@ const scriptFile = path.join(home, "ui-script.mjs");
 fs.writeFileSync(scriptFile, script, "utf8");
 const syntax = spawnSync(process.execPath, ["--check", scriptFile], { encoding: "utf8" });
 check("ui.html: script hợp lệ cú pháp", syntax.status === 0, syntax.stderr.trim().slice(0, 200));
-check("ui.html: có ô character + nút reset + xóa clip", /id="character"/.test(html) && /id="reset"/.test(html) && /Xóa clip/.test(html));
+check("ui.html: có ô character + nút reset/xóa clip/dọn clip", /id="character"/.test(html) && /id="reset"/.test(html) && /id="clean"/.test(html) && /Xóa clip/.test(html));
 check("ui.html: gửi character lên /api/script", /character:\$\("#character"\)\.value\.trim\(\)/.test(html));
+check("ui.html: cảnh báo key lưu localStorage + nút xóa khóa", /không mã hóa/.test(html) && /id="k_clear"/.test(html) && /Xóa khóa đã lưu/.test(html));
+check("ui.html: xóa cảnh tự lưu + dọn clip mồ côi", /cleanupClips\(\)/.test(html) && /data\.scenes\.length<=1/.test(html));
 
 const port = await freePort();
 const BASE = `http://127.0.0.1:${port}`;
@@ -120,6 +122,17 @@ try {
   check("DELETE /api/clip/2 trả 200", r.status === 200 && r.j.ok === true, `status=${r.status}`);
   check("xóa cả clip và .part của cảnh 2", !fs.existsSync(path.join(clipsDir, "scene_02.mp4")) && !fs.existsSync(path.join(clipsDir, "scene_02.mp4.part")));
   check("không xóa clip cảnh khác", fs.existsSync(path.join(clipsDir, "scene_01.mp4")));
+
+  // Dọn clip mồ côi: chỉ giữ clip của id có trong scenes.json (3, 9).
+  for (const f of ["scene_09.mp4", "scene_77.mp4", "scene_77.mp4.part"]) {
+    fs.writeFileSync(path.join(clipsDir, f), "dummy");
+  }
+  r = await api("/api/cleanup", { method: "POST", body: {} });
+  check("POST /api/cleanup trả 200", r.status === 200 && r.j.ok === true, `status=${r.status}`);
+  check("cleanup xóa clip mồ côi + .part", fs.existsSync(path.join(clipsDir, "scene_09.mp4")) &&
+    !fs.existsSync(path.join(clipsDir, "scene_01.mp4")) && !fs.existsSync(path.join(clipsDir, "scene_77.mp4")) &&
+    !fs.existsSync(path.join(clipsDir, "scene_77.mp4.part")), JSON.stringify(fs.readdirSync(clipsDir)));
+  check("cleanup báo đúng danh sách file đã xóa", JSON.stringify(r.j.removed.sort()) === JSON.stringify(["scene_01.mp4", "scene_77.mp4", "scene_77.mp4.part"]), JSON.stringify(r.j.removed));
 
   r = await api("/api/reset", { method: "POST", body: {}, ui: false });
   check("request ghi thiếu X-UI bị chặn 403", r.status === 403, `status=${r.status}`);

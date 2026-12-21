@@ -3,8 +3,8 @@
 Bộ script tạo 7 clip AI từ `scenes.json` rồi ghép thành video dọc 60s có phụ đề tiếng Việt.
 
 - CLI: `agnes.mjs` (cần Node 18+ và `ffmpeg`/`ffprobe` trong PATH).
-- Giao diện web: `ui_server.mjs` + `ui.html` (sửa kịch bản, mô tả nhân vật, tạo/ghép video, xóa clip, reset).
-- App đóng gói: `app.mjs` build bằng Bun; chạy trực tiếp bằng Node cần **Node 20.10+** vì dùng `import ... with { type: "text" }`.
+- Giao diện web: `ui_server.mjs` + `ui.html` (sửa kịch bản, mô tả nhân vật, tạo/ghép video, xóa clip, dọn clip mồ côi, reset).
+- App đóng gói: `app.mjs` build bằng Bun; chạy trực tiếp bằng Node cần **Node 20.10+** vì dùng `import ... with { type: "text" }`. `package.json` đặt `engines.node >= 18` cho CLI/UI/test; riêng `app.mjs` vẫn cần 20.10+.
 
 ## 1. Lấy API key (free)
 
@@ -39,7 +39,15 @@ node ui_server.mjs
 # mở http://127.0.0.1:4181
 ```
 
-Trên giao diện: ô **Mô tả nhân vật cố định** (tự lưu vào `character`), nút **Reset** (xóa toàn bộ clip/jobs/video cuối), nút **Xóa clip** ở từng cảnh, và tùy chọn **Màu kinh dị** (bật/tắt color grade khi ghép). Xóa cảnh không đánh số lại `id` các cảnh còn lại nên clip không bị gắn nhầm cảnh.
+Trên giao diện:
+- Ô **Mô tả nhân vật cố định** tự lưu vào `character` sau ~0,9s ngừng gõ.
+- **Tạo video** / **Chỉ ghép lại** / **Làm lại cả clip đã có** / **Chèn phụ đề** / **Màu kinh dị** (bật/tắt `--no-grade`).
+- **Xóa clip** ở từng cảnh chỉ xóa clip + `.part` của cảnh đó (không tự ghép lại video cuối).
+- **Xóa cảnh** tự lưu `scenes.json`, giữ nguyên `id` các cảnh còn lại và tự dọn clip mồ côi; không cho xóa cảnh cuối cùng.
+- **Dọn clip không dùng** xóa thủ công các file `scene_<id>.mp4(.part)` không còn `id` trong `scenes.json`.
+- **Reset** xóa toàn bộ clip, `jobs.json`, `captions.ass`, video cuối và log — không có hoàn tác.
+- **Viết kịch bản bằng AI** (có confirm) thay kịch bản hiện tại và reset toàn bộ clip cũ để tránh gắn nhầm clip.
+- Khóa API lưu trong `localStorage` dạng văn bản, **không mã hóa**; chỉ dùng trên máy cá nhân. Nút **Xóa khóa đã lưu** trong hộp Cài đặt xóa `bs_cfg` khỏi trình duyệt và key trong RAM.
 
 Key cũng có thể đặt qua biến môi trường:
 
@@ -89,9 +97,10 @@ Mọi thứ nằm trong `scenes.json`:
   `"caption": ["2:58 sáng.", "Ai nhắn giờ này?"]`
   Ngoặc nhọn `{ }` trong caption bị loại bỏ để tránh libass hiểu nhầm thành thẻ định dạng.
 - Tổng `seconds` nên = 60.
-- `character` (tùy chọn, cấp cao nhất của file): mô tả nhân vật cố định (ví dụ: "Teenage Roblox avatar, blocky R15, smooth plastic toy look, gray hoodie..."). Nội dung này được **chèn vào đầu prompt** của mọi cảnh khi gửi Agnes (nếu prompt đã chứa đúng chuỗi đó thì không chèn trùng), giúp giữ đồng nhất hình dáng nhân vật giữa các clip. Đổi `character` sẽ làm job cũ của cảnh không còn khớp chữ ký và bị tạo lại.
+- `character` (tùy chọn, cấp cao nhất của file): mô tả nhân vật cố định (ví dụ: "Teenage Roblox avatar, blocky R15, smooth plastic toy look, gray hoodie..."). Khi gửi Agnes, nội dung này được **chèn vào đầu prompt** của mọi cảnh, nhưng bỏ qua các mệnh đề (tách theo `, ; .` hoặc xuống dòng) đã có nguyên văn trong prompt cảnh (so khớp không phân biệt hoa/thường/dấu câu) để tránh lặp style. Ví dụ prompt đã có "blocky R15" và "gray hoodie" thì chỉ phần còn thiếu của `character` được chèn.
+- Đổi `character` làm job đang render dở không còn khớp chữ ký nên job đó bị tạo lại. **Clip đã tải xong vẫn giữ nguyên**: bấm **Tạo lại** ở từng cảnh hoặc chạy `agnes.mjs make --force` (hoặc xóa clip) để render lại theo mô tả mới.
+- `prompt` của giao diện/AI viết kịch bản cũng được ghép `character` theo cùng quy tắc khi gửi Agnes; AI viết kịch bản nhận `character` trong system prompt để giữ nhân vật nhất quán.
 - Các khóa cấp cao nhất khác: `aspectRatio` (`9:16` mặc định → 720×1280; `16:9` → 1280×720; `1:1` → 720×720; `4:5` → 720×900), `fps` (mặc định 24), `size` (`720P`), `model`, `title`.
-- `prompt` của giao diện/AI viết kịch bản sẽ tự động được ghép thêm `character` ở bước gửi Agnes.
 
 ## 6. Lỗi thường gặp
 
@@ -134,12 +143,25 @@ Hạn chế:
 - Với N cảnh, cảnh cuối chỉ được gửi sau khoảng (N−1) phút — đó là giới hạn của bản free, proxy chỉ giúp app không bị lỗi. Nếu app có timeout poll ngắn thì tăng timeout trong app.
 - Proxy chỉ nghe `127.0.0.1`, không mở ra mạng ngoài. **Key không bao giờ được ghi ra đĩa**: job đang chờ trong hàng đợi giữ key trong RAM tới lúc gửi đi. `out/proxy_jobs.json` chỉ lưu `id nội bộ → id Agnes` để poll tiếp được sau khi khởi động lại proxy (tắt bằng `--state-file none`). Job còn đang chờ trong hàng đợi (chưa gửi lên Agnes) thì mất khi tắt proxy — hãy tạo lại.
 
-Test (không cần key, mock Agnes, không gọi mạng thật):
+Test (không cần key thật; mock Agnes/LLM, không gọi mạng thật):
 
 ```powershell
+npm ci                            # cài Playwright cho test E2E
+npx playwright install chromium   # tải Chromium (một lần)
+
 node test\test_proxy.mjs   # proxy: chuyển đổi tham số, hàng đợi, 429, khôi phục sau restart
-node test\test_ui.mjs      # ui_server: character, id ổn định, xóa clip, reset
+node test\test_ui.mjs      # ui.html syntax + ui_server: character, id ổn định, xóa clip, cleanup, reset
+node test\test_prompt.mjs  # scenePrompt: chống lặp mệnh đề character, khác hoa/thường/dấu câu
 node test\test_make.mjs    # agnes.mjs: resume job, character, jobs.json, phụ đề (cần ffmpeg/ffprobe)
+node test\test_e2e.mjs     # Playwright E2E: autosave character, xóa clip/cảnh, thêm cảnh, AI script, dọn clip, reset, xóa khóa
 ```
 
-Hoặc `npm test` nếu có Node/npm (xem `package.json`).
+Hoặc dùng npm scripts:
+
+- `npm run check` — `node --check` các file chính.
+- `npm run test:fast` — proxy + UI + prompt (không cần ffmpeg/Playwright browser).
+- `npm test` — check + test:fast + `test_make.mjs` (cần ffmpeg/ffprobe).
+- `npm run test:e2e` — Playwright E2E (cần `npm ci` + Chromium).
+- `npm run test:all` — `npm test` + E2E.
+
+CI [`.github/workflows/test.yml`](.github/workflows/test.yml) tự cài ffmpeg, npm dependencies, Chromium rồi chạy toàn bộ các test trên khi push/PR.

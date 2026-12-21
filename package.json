@@ -4,11 +4,16 @@
   "private": true,
   "description": "Agnes Video 2.5 Flash -> video Roblox horror 60s (CLI + web UI + proxy)",
   "engines": {
-    "node": ">=20.10"
+    "node": ">=18"
   },
   "scripts": {
     "check": "node --check agnes.mjs && node --check ui_server.mjs && node --check openai_video_proxy.mjs && node --check app.mjs",
-    "test:fast": "node test/test_proxy.mjs && node test/test_ui.mjs",
-    "test": "npm run check && node test/test_proxy.mjs && node test/test_ui.mjs && node test/test_make.mjs"
+    "test:fast": "node test/test_proxy.mjs && node test/test_ui.mjs && node test/test_prompt.mjs",
+    "test": "npm run check && npm run test:fast && node test/test_make.mjs",
+    "test:e2e": "node test/test_e2e.mjs",
+    "test:all": "npm test && npm run test:e2e"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

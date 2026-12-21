@@ -123,6 +123,7 @@ dialog::backdrop{background:#000a}
       <button class="sec" id="concat">Chỉ ghép lại</button>
       <button class="bad" id="stop" disabled>Dừng</button>
       <button class="sec" id="reset">Reset</button>
+      <button class="sec" id="clean">Dọn clip không dùng</button>
       <label class="k"><input type="checkbox" id="force"> Làm lại cả clip đã có</label>
       <label class="k"><input type="checkbox" id="burn" checked> Chèn phụ đề</label>
       <label class="k"><input type="checkbox" id="grade" checked> Màu kinh dị</label>
@@ -136,7 +137,7 @@ dialog::backdrop{background:#000a}
 
 <dialog id="dlg">
   <h2 style="margin:0 0 4px">Cài đặt model</h2>
-  <p class="hint">Khóa API lưu trong trình duyệt này (localStorage), chỉ gửi tới server cục bộ rồi chuyển cho nhà cung cấp tương ứng.</p>
+  <p class="hint">Khóa API lưu trong localStorage của trình duyệt này (dạng văn bản, không mã hóa), chỉ gửi tới server cục bộ rồi chuyển cho nhà cung cấp tương ứng. Không dùng trên máy công cộng; nên bấm “Xóa khóa đã lưu” sau khi dùng.</p>
   <label class="lbl">🎬 Video — Agnes API key</label>
   <input id="k_agnes" type="password" placeholder="agnes_xxx" autocomplete="off">
   <label class="lbl">🧠 AI viết kịch bản — nhà cung cấp</label>
@@ -145,7 +146,7 @@ dialog::backdrop{background:#000a}
   <label class="lbl">Tên model</label><input id="k_model">
   <label class="lbl">API key</label><input id="k_llm" type="password" autocomplete="off">
   <p class="hint" style="margin-top:10px">Hiện tại model video chỉ hỗ trợ Agnes. Các key khác dùng cho bước viết kịch bản. Tên model chỉ là gợi ý, hãy sửa theo model bạn có.</p>
-  <div class="row" style="justify-content:flex-end"><button class="sec" id="k_x">Đóng</button><button id="k_ok">Lưu</button></div>
+  <div class="row" style="justify-content:space-between"><button class="sec" id="k_clear" type="button">Xóa khóa đã lưu</button><span style="flex:1"></span><button class="sec" id="k_x">Đóng</button><button id="k_ok">Lưu</button></div>
 </dialog>
 
 <script>
@@ -160,6 +161,12 @@ function openSet(m){$("#k_agnes").value=cfg.agnesKey;$("#k_pre").value=cfg.prese
 $("#setbtn").onclick=()=>openSet();$("#ready").onclick=()=>openSet();$("#k_x").onclick=()=>$("#dlg").close();
 $("#k_pre").onchange=e=>{const p=PRE[e.target.value];$("#k_url").value=p.url;$("#k_model").value=p.model};
 $("#k_ok").onclick=()=>{cfg={agnesKey:$("#k_agnes").value.trim(),preset:$("#k_pre").value,baseUrl:$("#k_url").value.trim(),model:$("#k_model").value.trim(),llmKey:$("#k_llm").value.trim()};try{localStorage.setItem("bs_cfg",JSON.stringify(cfg))}catch{}$("#dlg").close();chip()};
+$("#k_clear").onclick=()=>{if(!confirm("Xóa toàn bộ API key đã lưu trong trình duyệt?"))return;
+ cfg={agnesKey:"",preset:"openai",baseUrl:PRE.openai.url,model:PRE.openai.model,llmKey:""};
+ try{localStorage.removeItem("bs_cfg")}catch{}
+ $("#k_agnes").value="";$("#k_pre").value="openai";$("#k_url").value=PRE.openai.url;$("#k_model").value=PRE.openai.model;$("#k_llm").value="";
+ chip();$("#dlg").close();msg("Đã xóa API key khỏi trình duyệt.");
+};
 
 let data={scenes:[]},st={clips:[],pending:[],running:false,final:false},clipKey="",finalTs=Date.now();
 let prog={cmd:"",scene:0,pct:0,wait:0,waitAt:0,code:null,chain:false};
@@ -168,7 +175,10 @@ function card(s,i){const el=document.createElement("div");el.className="sc";el.d
  el.innerHTML=`<header><b>Cảnh ${i+1}</b><span class="badge bd"></span><label class="k">giây <input type="number" class="sn" min="4" max="12"></label><button class="sec rg" type="button">Tạo lại</button><button class="sec dc" type="button">Xóa clip</button><button class="sec dl" type="button">Xóa cảnh</button></header><div class="g2"><div><label class="lbl">Phụ đề (tiếng Việt)</label><textarea class="cp" rows="3"></textarea></div><div><label class="lbl">Prompt (tiếng Anh)</label><textarea class="pr" rows="3"></textarea></div></div><div class="vid"></div>`;
  el.querySelector(".sn").value=s.seconds;el.querySelector(".cp").value=[].concat(s.caption??"").join("\n");el.querySelector(".pr").value=s.prompt||"";
  el.querySelector(".sn").oninput=total;
- el.querySelector(".dl").onclick=()=>{if(!confirm(`Xóa cảnh ${i+1}? Clip của cảnh này (nếu có) vẫn được giữ trên đĩa; dùng "Xóa clip" nếu muốn xóa riêng.`))return;collect();data.scenes.splice(i,1);render()};
+ el.querySelector(".dl").onclick=async()=>{if(st.running)return;if(data.scenes.length<=1)return msg("Cần giữ ít nhất 1 cảnh.",1);
+  if(!confirm(`Xóa cảnh ${i+1}? Clip của cảnh này (nếu có) cũng sẽ bị xóa.`))return;
+  collect();data.scenes.splice(i,1);render();
+  try{await save();const removed=await cleanupClips();msg(removed.length?`Đã xóa cảnh ${i+1} và ${removed.length} file clip không dùng.`:`Đã xóa cảnh ${i+1}.`)}catch(e){msg(e.message,1)}};
  el.querySelector(".rg").onclick=()=>run("make",{only:[s.id],force:true});
  el.querySelector(".dc").onclick=()=>deleteClip(s.id,i);
  return el}
@@ -178,7 +188,8 @@ function render(){$("#list").replaceChildren(...data.scenes.map(card));$("#title
  $("#character").value=data.character||"";
  const c=[].concat(data.scenes[0]?.caption||"")[0];if(c)$("#pcap").textContent=c;clipKey="";total();paint()}
 async function save(){collect();await api("/api/scenes",{method:"PUT",body:JSON.stringify(data)})}
-async function deleteClip(id,i){if(!confirm(`Xóa clip của cảnh ${i+1}? Video cuối (nếu có) sẽ không tự cập nhật.`))return;
+async function cleanupClips(){const j=await api("/api/cleanup",{method:"POST",body:"{}"});await pollSt();return j.removed||[]}
+async function deleteClip(id,i){if(st.running)return;if(!confirm(`Xóa clip của cảnh ${i+1}? Video cuối (nếu có) sẽ không tự cập nhật.`))return;
  try{await api(`/api/clip/${id}`,{method:"DELETE",body:"{}"});await pollSt();msg(`Đã xóa clip cảnh ${i+1}. Hãy ghép lại nếu cần.`)}catch(e){msg(e.message,1)}}
 
 let tt;const scheduleSave=(text)=>{clearTimeout(tt);tt=setTimeout(()=>{if(!st.running)save().then(()=>msg(text)).catch(()=>{})},900)};
@@ -202,8 +213,10 @@ async function run(cmd,o={}){try{await save();const b={cmd};
 $("#go").onclick=()=>{prog.chain=true;run("make",{force:$("#force").checked})};
 $("#concat").onclick=()=>run("concat");
 $("#stop").onclick=()=>{prog.chain=false;api("/api/stop",{method:"POST",body:"{}"}).catch(e=>msg(e.message,1))};
-$("#reset").onclick=async()=>{if(!confirm("Xóa toàn bộ clip, job đang nhớ và video cuối?"))return;
+$("#reset").onclick=async()=>{if(st.running)return;if(!confirm("Xóa toàn bộ clip, job đang nhớ và video cuối?"))return;
  try{await api("/api/reset",{method:"POST",body:"{}"});prog.code=null;prog.err="";logPos=0;$("#log").textContent="";await pollSt();msg("Đã reset toàn bộ tiến trình.")}catch(e){msg(e.message,1)}};
+$("#clean").onclick=async()=>{if(st.running)return;
+ try{const removed=await cleanupClips();msg(removed.length?`Đã xóa ${removed.length} file clip không dùng.`:"Không có clip không dùng để xóa.")}catch(e){msg(e.message,1)}};
 
 function parse(l){let m;
  if(!/──/.test(l)&&/^(error|Error|Chạy|thiếu|Thiếu)|lỗi/.test(l))prog.err=l.replace(/^error:\s*/i,"").slice(0,140);
@@ -235,7 +248,8 @@ function paint(){
  const ck=st.clips.slice().sort().join(",");
  if(ck!==clipKey){clipKey=ck;$$(".sc").forEach((el,i)=>{const s=data.scenes[i],box=el.querySelector(".vid");box.innerHTML=has(s)?`<video controls preload="metadata" src="/files/clip/scene_${String(s.id).padStart(2,"0")}.mp4?t=${Date.now()}"></video>`:""})}
  $("#final").hidden=!st.final;const fv=$("#fv");if(st.final&&fv.dataset.t!=finalTs){fv.dataset.t=finalTs;fv.src="/files/final?t="+finalTs}
- for(const id of["go","concat","save","add","gen","reset"])$("#"+id).disabled=st.running;$("#stop").disabled=!st.running}
+ for(const id of["go","concat","save","add","gen","reset","clean"])$("#"+id).disabled=st.running;
+ $$(".sc button").forEach(b=>b.disabled=st.running);$("#stop").disabled=!st.running}
 
 let logPos=0;
 async function pollLog(){try{const j=await api("/api/log?from="+logPos);if(j.lines.length){const pre=$("#log"),end=pre.scrollTop+pre.clientHeight>=pre.scrollHeight-8;j.lines.forEach(parse);pre.textContent+=j.lines.join("\n")+"\n";if(end)pre.scrollTop=pre.scrollHeight}logPos=j.next}catch{}}

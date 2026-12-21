@@ -144,6 +144,29 @@ const server = http.createServer(async (req, res) => {
       push("──── đã reset toàn bộ tiến trình ────");
       return json(res, 200, { ok: true });
     }
+    if (p === "/api/cleanup" && req.method === "POST") {
+      if (child) return json(res, 409, { error: "Đang có tác vụ chạy, hãy dừng trước khi dọn clip." });
+      let keep;
+      try {
+        const sc = JSON.parse(fs.readFileSync(SCENES, "utf8")).scenes || [];
+        keep = new Set(sc.map((s) => Number(s.id)));
+      } catch (e) {
+        return json(res, 500, { error: `Không đọc được scenes.json: ${e.message}` });
+      }
+      const removed = [];
+      if (fs.existsSync(CLIPS)) {
+        for (const f of fs.readdirSync(CLIPS)) {
+          const m = /^scene_(\d+)\.mp4(?:\.part)?$/.exec(f);
+          if (!m || keep.has(Number(m[1]))) continue;
+          try {
+            fs.rmSync(path.join(CLIPS, f), { force: true });
+            removed.push(f);
+          } catch {}
+        }
+      }
+      if (removed.length) push(`──── dọn clip không dùng: ${removed.join(", ")} ────`);
+      return json(res, 200, { ok: true, removed });
+    }
     const clipDel = /^\/api\/clip\/(\d+)$/.exec(p);
     if (clipDel && req.method === "DELETE") {
       if (child) return json(res, 409, { error: "Đang có tác vụ chạy, hãy dừng trước khi xóa clip." });
