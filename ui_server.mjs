@@ -130,6 +130,17 @@ function serveVideo(req, res, file) {
 }
 
 function status() {
+  const clips = [];
+  if (fs.existsSync(CLIPS)) {
+    for (const f of fs.readdirSync(CLIPS).filter((f) => /^scene_(\d+)\.mp4$/.test(f))) {
+      const m = f.match(/^scene_(\d+)\.mp4$/);
+      const id = Number(m[1]);
+      const info = probeFile(path.join(CLIPS, f));
+      clips.push({ id, dur: info.dur, size: info.size });
+    }
+    clips.sort((a, b) => a.id - b.id);
+  }
+  let pending = [];
   const clips = fs.existsSync(CLIPS) ? fs.readdirSync(CLIPS).filter((f) => /^scene_\d+\.mp4$/.test(f)) : [];
   let pending = [];
   try { pending = Object.keys(JSON.parse(fs.readFileSync(path.join(OUT, "jobs.json"), "utf8")).jobs || {}); } catch {}
