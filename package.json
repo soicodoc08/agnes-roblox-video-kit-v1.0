@@ -1,0 +1,14 @@
+{
+  "name": "agnes-roblox-video-kit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Agnes Video 2.5 Flash -> video Roblox horror 60s (CLI + web UI + proxy)",
+  "engines": {
+    "node": ">=20.10"
+  },
+  "scripts": {
+    "check": "node --check agnes.mjs && node --check ui_server.mjs && node --check openai_video_proxy.mjs && node --check app.mjs",
+    "test:fast": "node test/test_proxy.mjs && node test/test_ui.mjs",
+    "test": "npm run check && node test/test_proxy.mjs && node test/test_ui.mjs && node test/test_make.mjs"
+  }
+}

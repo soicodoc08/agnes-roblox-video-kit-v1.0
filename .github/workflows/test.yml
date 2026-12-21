@@ -1,0 +1,33 @@
+name: Test
+
+# Chạy test ở mọi push/PR (build exe vẫn ở build-exe.yml).
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cài ffmpeg/ffprobe
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Kiểm tra cú pháp
+        run: npm run check
+
+      - name: Test proxy + UI (không cần ffmpeg)
+        run: npm run test:fast
+
+      - name: Test agnes.mjs (resume, character, phụ đề, ghép video)
+        run: node test/test_make.mjs

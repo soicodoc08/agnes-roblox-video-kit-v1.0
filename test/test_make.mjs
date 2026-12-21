@@ -49,7 +49,8 @@ const scenesFile = path.join(tmp, "scenes.json");
 fs.writeFileSync(
   scenesFile,
   JSON.stringify({
-    scenes: [{ id: 1, seconds: 8, caption: ["Dòng một", "Dòng hai"], prompt: "test prompt for resume" }],
+    character: "Teenage Roblox avatar, gray hoodie",
+    scenes: [{ id: 1, seconds: 8, caption: ["Dòng {một}", "Dòng hai"], prompt: "test prompt for resume" }],
   })
 );
 
@@ -64,7 +65,8 @@ try {
 
   // --- dry-run không tạo gì ---
   let r = spawnSync(process.execPath, [AGNES, "make", "--dry-run", "--scenes", scenesFile, "--out-dir", outDir], { encoding: "utf8" });
-  check("dry-run chạy được, in caption dạng mảng", r.status === 0 && r.stdout.includes("Dòng một / Dòng hai"), `exit=${r.status}`);
+  check("dry-run chạy được, in caption dạng mảng", r.status === 0 && r.stdout.includes("Dòng {một} / Dòng hai"), `exit=${r.status}`);
+  check("dry-run chèn character vào prompt mọi cảnh", r.status === 0 && r.stdout.includes("Teenage Roblox avatar, gray hoodie\ntest prompt for resume"), `exit=${r.status}`);
   check("dry-run không tạo jobs.json", !fs.existsSync(jobsFile));
 
   // --- Lần 1: tạo job rồi bị tắt đột ngột giữa lúc render ---
@@ -113,6 +115,7 @@ try {
   const dialogues = ass.split("\n").filter((l) => l.startsWith("Dialogue:"));
   check("caption dạng mảng → 2 dòng hiện lần lượt", dialogues.length === 2, `${dialogues.length} dòng`);
   check("mỗi dòng có hiệu ứng fade", dialogues.every((l) => l.includes("\\fad(")));
+  check("ASS bỏ ngoặc nhọn trong caption (không bị hiểu là override tag)", dialogues.every((l) => !l.includes("{một}")) && dialogues.some((l) => l.includes("Dòng một")));
   const times = dialogues.map((l) => l.split(",").slice(1, 3));
   check("dòng 2 bắt đầu khi dòng 1 kết thúc", times.length === 2 && times[0][1] === times[1][0], JSON.stringify(times));
 

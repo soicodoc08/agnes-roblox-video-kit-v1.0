@@ -82,6 +82,7 @@ function loadState() {
     let n = 0;
     for (const [id, v] of Object.entries(j.jobs || {})) {
       if (!v || !v.upstreamId || now - (v.createdAt || 0) > JOB_TTL_MS) continue;
+      const createdAt = v.createdAt || now;
       jobs.set(id, {
         id,
         model: v.model || DEFAULT_MODEL,
@@ -89,8 +90,10 @@ function loadState() {
         upstreamId: v.upstreamId,
         url: null,
         error: null,
-        createdAt: v.createdAt || now,
+        createdAt,
       });
+      // Khôi phục mốc tạo job gần nhất để vẫn giữ khoảng cách 1 video/phút sau restart.
+      lastCreateAt = Math.max(lastCreateAt, createdAt);
       n += 1;
     }
     if (n) log(`khôi phục ${n} job từ ${STATE_FILE}`);
@@ -203,6 +206,7 @@ async function callUpstream(pathname, { method = "GET", key, body } = {}) {
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(60_000),
   });
   const text = await res.text();
   let json = null;
@@ -302,6 +306,7 @@ function createResponse(job, queuedPos) {
     model: job.model,
     status: "queued",
     progress: 0,
+    error: null,
     seconds: job.body.seconds,
     size: "720P",
     aspect_ratio: job.body.aspect_ratio,
@@ -449,9 +454,12 @@ async function handle(req, res) {
     }
     if (!job.url) return sendJson(res, 404, errBody("Video chưa có url tải về"));
 
-    let dl = await fetch(job.url);
+    let dl = await fetch(job.url, { signal: AbortSignal.timeout(5 * 60_000) });
     if (!dl.ok && (dl.status === 401 || dl.status === 403)) {
-      dl = await fetch(job.url, { headers: { Authorization: `Bearer ${key}` } });
+      dl = await fetch(job.url, {
+        headers: { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(5 * 60_000),
+      });
     }
     if (!dl.ok) return sendJson(res, 502, errBody(`Tải video từ Agnes lỗi HTTP ${dl.status}`));
     const buf = Buffer.from(await dl.arrayBuffer());
