@@ -103,7 +103,12 @@
 103	  <section class="pn">
 104	    <div class="row" style="justify-content:space-between"><h2>Kịch bản <span id="title" class="badge"></span></h2><div>Tổng: <b id="total">0</b>s / 60s</div></div>
 105	    <p class="hint">Phụ đề: mỗi dòng là một câu hiện lần lượt. Có thể sửa tay trước khi tạo video.</p>
-106	    <div id="list"></div>
+106	    
+    <div class="row" style="margin-top:10px">
+      <label class="lbl">Mô tả nhân vật cố định (áp dụng cho tất cả cảnh)</label>
+      <input type="text" id="character" placeholder="Ví dụ: Teenage Roblox avatar, blocky R15, gray hoodie, short black hair...">
+    </div>
+    <div id="list"></div>
 107	    <div class="row"><button class="sec" id="add">+ Thêm cảnh</button><button class="sec" id="save">Lưu kịch bản</button></div>
 108	  </section>
 109	
@@ -171,7 +176,8 @@
 170	 const c=[].concat(data.scenes[0]?.caption||"")[0];if(c)$("#pcap").textContent=c;clipKey="";total();paint()}
 171	async function save(){collect();await api("/api/scenes",{method:"PUT",body:JSON.stringify(data)})}
 172	
-173	let tt;$("#list").addEventListener("input",()=>{clearTimeout(tt);tt=setTimeout(()=>{if(!st.running)save().then(()=>msg("Đã tự lưu")).catch(()=>{})},900)});
+173	let tt;$("#list").addEventListener("input",()=>{clearTimeout(tt);
+$("#character").addEventListener("input",()=>{clearTimeout(tt);tt=setTimeout(()=>{if(!st.running)save().then(()=>msg("Đã tự lưu mô tả nhân vật")).catch(()=>{})},900)});tt=setTimeout(()=>{if(!st.running)save().then(()=>msg("Đã tự lưu")).catch(()=>{})},900)});
 174	const ide=$("#idea");try{ide.value=localStorage.getItem("bs_idea")||""}catch{}
 175	ide.oninput=()=>{try{localStorage.setItem("bs_idea",ide.value)}catch{}};
 176	ide.onkeydown=e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))$("#gen").click()};
