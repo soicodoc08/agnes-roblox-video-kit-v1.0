@@ -177,7 +177,7 @@ function render(){$("#list").replaceChildren(...data.scenes.map(card));$("#title
  $("#character").value=data.character||"";const c=[].concat(data.scenes[0]?.caption||"")[0];if(c)$("#pcap").textContent=c;clipKey="";total();paint()}
 async function save(){collect();await api("/api/scenes",{method:"PUT",body:JSON.stringify(data)})}
 
-let tt;$("#list").addEventListener("input",()=>{clearTimeout(tt);tt=setTimeout(()=>{if(!st.running)save().then(()=>msg("Đã tự lưu")).catch(()=>{})},900)});
+let tt;$("#list").addEventListener("input",()=>{clearTimeout(tt);tt=setTimeout(()=>{if(!st.running)save().then(()=>msg("Đã tự lưu")).catch(()=>{})},900)});$("#character").addEventListener("input",()=>{clearTimeout(tt);tt=setTimeout(()=>{if(!st.running)save().then(()=>msg("Đã tự lưu mô tả nhân vật")).catch(()=>{})},900)});
 const ide=$("#idea");try{ide.value=localStorage.getItem("bs_idea")||""}catch{}
 ide.oninput=()=>{try{localStorage.setItem("bs_idea",ide.value)}catch{}};
 ide.onkeydown=e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey))$("#gen").click()};
