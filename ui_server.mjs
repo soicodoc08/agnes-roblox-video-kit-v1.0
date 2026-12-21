@@ -123,6 +123,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/run" && req.method === "POST") {
       if (child) return json(res, 409, { error: "Đang có tác vụ chạy" });
+      if (!ffmpegChecked) {
+        ffmpegChecked = await checkFFmpeg();
+        if (!ffmpegChecked) return json(res, 500, { error: "Thiếu ffmpeg/ffprobe. Vui lòng cài đặt và thêm vào PATH (hoặc đặt FFMPEG_PATH/FFPROBE_PATH)." });
+      }
       const d = JSON.parse((await readBody(req)) || "{}");
       const args = [d.cmd];
       if (d.cmd === "make") {
